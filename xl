@@ -76,7 +76,7 @@ adb() { command adb "$@" 8>&-; }
 fb() { flock -w 90 $PHONE.lock timeout "${FB_TIMEOUT:-10}" fastboot "$@" 2>&1; }
 # does the loader answer while its kernel runs (0.5 and later)? an older one answers only when the run is over
 live_loader() { fb getvar version | grep -Eq 'version: 0\.([5-9]|[1-9][0-9])'; }
-in_fastboot() { fastboot devices 2>/dev/null | grep -q fastboot; }
+in_fastboot() { fastboot devices 2>/dev/null | grep -qi fastboot; }
 is_loader() { in_fastboot && fb getvar product | grep -q 'product: xnuloader'; }
 state() {
 	if is_loader; then echo loader
@@ -125,14 +125,18 @@ recover_phone() {
 # (tools/mkubootimg.py, docs/u-boot.md). XL_FIRMWARE says which; without it, Silicium's when its image has been built
 # (it is made from the phone's own vendor drivers and is not in the repository), else U-Boot's.
 firmware() {
-	case "${XL_FIRMWARE:-}" in
-	u-boot|silicium) echo "$XL_FIRMWARE"; return ;;
-	esac
-	if [ -f Mu-Silicium/Build/redwoodPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd ] || [ -f devices/redwood/prebuilt/SILICIUM_UEFI.fd ]; then
-		echo silicium
-	else
-		echo u-boot
-	fi
+    local device=${DEVICE:-redwood}
+
+    case "${XL_FIRMWARE:-}" in
+    u-boot|silicium) echo "$XL_FIRMWARE"; return ;;
+    esac
+
+    if [ -f "Mu-Silicium/Build/${device}Pkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd" ] ||
+       [ -f "devices/${device}/prebuilt/SILICIUM_UEFI.fd" ]; then
+        echo silicium
+    else
+        echo u-boot
+    fi
 }
 
 enter() {
@@ -209,6 +213,14 @@ run() { # run <oem command> <label>
 		# A run about Wi-Fi is given the radio's own address, which is this phone's and so is kept in a
 		# file that is not in the repository: fw-wifi/mac, one line, six bytes in hexadecimal with colons.
 		local args=${XL_CMDLINE--v}
+		# Direct xl runs do not pass through tools/hakios-config.py. Keep the SDM845 timer
+		# correction from the Enchilada configuration present in those runs too.
+		if [ "${DEVICE:-}" = enchilada ]; then
+			case " $args " in
+			*" armcpu-timer-intid="*) ;;
+			*) args="$args armcpu-timer-intid=19" ;;
+			esac
+		fi
 		case " $args " in
 		*" wifi="*|*" wifi_step="*) [ -s fw-wifi/mac ] && args="$args wifi_mac=$(tr -d ' \n\r' < fw-wifi/mac)" ;;
 		esac

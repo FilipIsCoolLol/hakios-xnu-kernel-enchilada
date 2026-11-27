@@ -575,7 +575,7 @@ static const struct platform platform_qemu_virt = {
 	.timeout_scale = 20,
 };
 
-static const struct platform platform_redwood = {
+static const struct platform 	platform_redwood = {
 	/* io_base must be non-zero: XNU treats a zero SoC base as "no SoC" and skips clock setup. */
 	.name = "redwood", .io_base = 0x00400000, .io_size = 0x3FC00000,
 	.gic_dist = 0x17A00000, .gic_redist = 0x17A60000, .uart = 0, .log_other_cpu = 1,
@@ -588,6 +588,27 @@ static const struct platform platform_redwood = {
 	.small_cores = 0x0f,
 };
 
+static const struct platform platform_enchilada = {
+    .name = "enchilada",
+
+    .io_base = 0x00100000,
+    .io_size = 0xFFF00000,
+
+    .gic_dist = 0x17A00000,
+    .gic_redist = 0x17A60000,
+
+    .uart = 0,
+    .psci_hvc = 0,
+    .log_other_cpu = 0,
+
+    .cores = 8,
+    .core_shift = 8,
+
+    .timeout_scale = 0,
+    .small_cores = 0x0f,
+};
+
+/* ------------------------------------------------------------------------ */
 /* ------------------------------------------------------------------------ */
 
 static void
@@ -972,6 +993,10 @@ static uint64_t sound_len;
 #define START_SECONDS           5
 #define SILENCE_SECONDS         50
 #define NOTE_SECONDS            24      /* how long the kernel's progress is written down as it happens */
+
+/* The default catches a genuinely dead kernel.  A run may override it with
+ * loader_silence_after=N; zero leaves the loader watching indefinitely. */
+static uint64_t silence_after_seconds = SILENCE_SECONDS;
 
 static void wdt_pet(void);
 static int wdt_armed;
@@ -2407,7 +2432,7 @@ run_on_other_cpu(uint64_t mpidr, uint64_t entry, uint64_t boot_args_pa, const st
 			if (live->heartbeat != last_beat) {
 				last_beat = live->heartbeat;
 				last_beat_at = READ_SYSREG(CNTVCT_EL0);
-			} else if (seconds_since(last_beat_at) >= SILENCE_SECONDS) {
+			} else if (silence_after_seconds != 0 && seconds_since(last_beat_at) >= silence_after_seconds) {
 				log_of_hung_kernel(live, slide);
 				status = OTHER_CPU_HUNG;
 			}
@@ -3059,12 +3084,21 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	}
 	for (const char *c = pi.cmdline; *c; c++) {
 		if (starts_with(c, "loader_return_after=")) {
-			for (c += 20; *c >= '0' && *c <= '9'; c++) {
-				kernel_budget = kernel_budget * 10 + (uint64_t)(*c - '0');
+			const char *p = c + 20;
+			for (; *p >= '0' && *p <= '9'; p++) {
+				kernel_budget = kernel_budget * 10 + (uint64_t)(*p - '0');
 			}
-			break;
+		}
+		if (starts_with(c, "loader_silence_after=")) {
+			uint64_t value = 0;
+			const char *p = c + 21;
+			for (; *p >= '0' && *p <= '9'; p++) {
+				value = value * 10 + (uint64_t)(*p - '0');
+			}
+			silence_after_seconds = value;
 		}
 	}
+	print("loader silence timeout: %d seconds\n", silence_after_seconds);
 
 	/* Give the kernel the address of our return stub and the checkpoint to stop at. */
 	for (uint64_t *q = (uint64_t *)kern_lo; q < (uint64_t *)kern_hi; q++) {
@@ -3618,6 +3652,59 @@ static int download_to_ramdisk;     /* set by "oem ramdisk" for the one download
 static uint8_t *usb_rx_buf, *usb_tx_buf;
 static int usb_connected;
 
+#ifndef USB_TRACE
+#define USB_TRACE 0
+#endif
+#define USB_TRACE_PRINT(...) do { if (USB_TRACE) print(__VA_ARGS__); } while (0)
+
+
+#define USB_INDEX_TO_EP(index)    ((index) & 0x0f)
+#define USB_INDEX_TO_EPDIR(index) (((index) >> 7) & 0x01)
+
+static efi_status
+usb_handle_event_logged(uint32_t *msg, uint64_t *size,
+                        usb_device_event_data *data)
+{
+    efi_status status = USB->handle_event(msg, size, data);
+
+    if (EFI_ERROR(status)) {
+        print("usb: handle_event error=0x%x\n", status);
+        return status;
+    }
+
+    if (*msg == UsbDeviceEventDeviceStateChange) {
+        print("usb ev: type=%d state=%d\n",
+              (uint64_t)*msg, (uint64_t)data->device_state);
+    } else if (*msg == UsbDeviceEventTransferNotification) {
+        uint8_t idx = data->transfer.endpoint_index;
+
+        USB_TRACE_PRINT("usb ev: type=%d ep_idx=0x%x ep=%d dir=%d status=%d bytes=0x%x\n",
+              (uint64_t)*msg,
+              (uint64_t)idx,
+              (uint64_t)USB_INDEX_TO_EP(idx),
+              (uint64_t)USB_INDEX_TO_EPDIR(idx),
+              (uint64_t)data->transfer.status,
+              data->transfer.bytes_completed);
+    } else if (*msg != UsbDeviceEventNoEvent) {
+        USB_TRACE_PRINT("usb ev: type=%d size=0x%x\n",
+              (uint64_t)*msg, *size);
+    }
+
+    return status;
+}
+
+static efi_status
+usb_send_logged(uint8_t endpoint, uint64_t len, void *buf)
+{
+    efi_status status = USB->send(endpoint, len, buf);
+
+    if (EFI_ERROR(status)) print("usb: send failed ep=0x%x len=0x%x status=0x%x\n",
+          (uint64_t)endpoint, len, status);
+
+    return status;
+}
+
+
 static const uint8_t usb_dev_desc[18] = { 18, 1, 0x10, 0x02, 0, 0, 0, 64, 0xd1, 0x18, 0x0d, 0xd0, 0x00, 0x01, 1, 2, 3, 1 };
 static const uint8_t usb_ss_dev_desc[18] = { 18, 1, 0x00, 0x03, 0, 0, 0, 9, 0xd1, 0x18, 0x0d, 0xd0, 0x00, 0x01, 1, 2, 3, 1 };
 static const uint8_t usb_cfg_desc[32] = {
@@ -3710,15 +3797,18 @@ usb_wait(uint8_t endpoint)
 	/* static: a long transfer is many short waits, and the watchdog must be fed across them */
 	static uint64_t last_pet;
 	uint64_t freq = READ_SYSREG(CNTFRQ_EL0), began = READ_SYSREG(CNTVCT_EL0);
+	USB_TRACE_PRINT("usb: wait begin ep=0x%x\n", (uint64_t)endpoint);
 
 	for (;;) {
 		uint32_t msg = UsbDeviceEventNoEvent;
 		uint64_t size = 0;
 		usb_device_event_data data;
 
-		USB->handle_event(&msg, &size, &data);
+		usb_handle_event_logged(&msg, &size, &data);
 		if (msg == UsbDeviceEventDeviceStateChange) {
 			usb_connected = (data.device_state == UsbDeviceStateConnected);
+			print("usb: wait interrupted state=%d connected=%d\n",
+			      (uint64_t)data.device_state, (uint64_t)usb_connected);
 			return -1;
 		}
 		/* with a kernel running, a host that went away must not keep this core from watching it */
@@ -3729,7 +3819,13 @@ usb_wait(uint8_t endpoint)
 			USB->abort_xfer(endpoint);
 			return -1;
 		}
-		if (msg == UsbDeviceEventTransferNotification && data.transfer.endpoint_index == endpoint) {
+		if (msg == UsbDeviceEventTransferNotification &&
+            USB_INDEX_TO_EP(data.transfer.endpoint_index) == (endpoint & 0x0f) &&
+            USB_INDEX_TO_EPDIR(data.transfer.endpoint_index) == ((endpoint >> 7) & 1)) {
+			if (data.transfer.status != UsbDeviceTransferStatusCompleteOK) print("usb: transfer failed ep=0x%x status=%d bytes=0x%x\n",
+			      (uint64_t)endpoint,
+			      (uint64_t)data.transfer.status,
+			      data.transfer.bytes_completed);
 			return data.transfer.status == UsbDeviceTransferStatusCompleteOK ? (int64_t)data.transfer.bytes_completed : -1;
 		}
 		if (READ_SYSREG(CNTVCT_EL0) - last_pet > freq) {
@@ -3746,10 +3842,12 @@ usb_rx(uint8_t *buf, uint64_t len)
 {
 	if (usb_rx_queued) {
 		usb_rx_queued = 0;      /* (every command is received the same way, into the same buffer) */
-	} else if (EFI_ERROR(USB->send(USB_EP_OUT, len, buf))) {
+	} else if (EFI_ERROR(usb_send_logged(USB_EP_OUT, len, buf))) {
 		return -1;
 	}
-	return usb_wait(USB_EP_OUT);
+	int64_t received = usb_wait(USB_EP_OUT);
+	if (received <= 0) print("usb: rx failed result=0x%x\n", (uint64_t)received);
+	return received;
 }
 
 static int64_t
@@ -3758,7 +3856,7 @@ usb_tx(const uint8_t *data, uint64_t len)
 	if (data != usb_tx_buf) {
 		memcpy(usb_tx_buf, data, len);
 	}
-	if (EFI_ERROR(USB->send(USB_EP_IN, len, usb_tx_buf))) {
+	if (EFI_ERROR(usb_send_logged(USB_EP_IN, len, usb_tx_buf))) {
 		return -1;
 	}
 	return usb_wait(USB_EP_IN);
@@ -4021,10 +4119,10 @@ usb_poll_command(void)
 	if (USB == NULL) {
 		return;         /* this run was not started over USB */
 	}
-	if (!usb_rx_queued && usb_connected && !EFI_ERROR(USB->send(USB_EP_OUT, 511, usb_rx_buf))) {
+	if (!usb_rx_queued && usb_connected && !EFI_ERROR(usb_send_logged(USB_EP_OUT, 511, usb_rx_buf))) {
 		usb_rx_queued = 1;
 	}
-	USB->handle_event(&msg, &size, &data);
+	usb_handle_event_logged(&msg, &size, &data);
 	if (msg == UsbDeviceEventDeviceStateChange) {
 		usb_connected = (data.device_state == UsbDeviceStateConnected);
 		usb_rx_queued = 0;
@@ -4046,7 +4144,7 @@ usb_poll_command(void)
 static void
 usb_command_loop(void)
 {
-	screen_quiet = 1;
+	screen_quiet = 0;
 	for (;;) {
 		char cmd[128];
 		int64_t n;
@@ -4098,7 +4196,7 @@ fw_cfg_read(void *buf, uint32_t len)
 	}
 }
 
-static void
+static void __attribute__((unused))
 ramfb_phone_screen(void)
 {
 	static struct {
@@ -4344,10 +4442,16 @@ efi_main(efi_handle image, efi_system_table *st)
 		SCREEN.height = GOP->mode->info->height;
 		SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
 		if (SCREEN.base == 0xE1000000ULL) {
-			PLAT = &platform_redwood;
-		} else {
-			ramfb_phone_screen();
-		}
+		    PLAT = &platform_redwood;
+		} else if (SCREEN.width == 1080 && SCREEN.height == 2280) {
+		    PLAT = &platform_enchilada;
+		        } else {
+            print("Unsupported display %d x %d at %x\n",
+                  (uint64_t)SCREEN.width,
+                  (uint64_t)SCREEN.height,
+                  SCREEN.base);
+            return EFI_UNSUPPORTED;
+        }
 		print("display %d x %d at %x\n", (uint64_t)SCREEN.width, (uint64_t)SCREEN.height, SCREEN.base);
 	}
 	print("platform %s\n", PLAT->name);

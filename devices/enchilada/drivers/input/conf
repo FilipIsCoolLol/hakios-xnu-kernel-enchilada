@@ -1,0 +1,7 @@
+driver ENCHILADA_BUTTONS
+        file    bsd/dev/hakios.enchilada_buttons.c
+        help    OnePlus 6 PM8998 power and volume buttons (enchilada_buttons=1)
+
+driver ENCHILADA_TOUCH
+        file    bsd/dev/hakios.enchilada_touch.c
+        help    OnePlus 6 Synaptics S3706B touchscreen (enchilada_touch=1)

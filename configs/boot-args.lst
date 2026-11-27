@@ -51,6 +51,7 @@ apfs_write_len	k
 apfs_write_path	k
 applog	k
 applog_name	k
+armcpu-timer-intid	k
 autounlock	u
 battery	kl
 battery_shared_pa	k
@@ -152,6 +153,7 @@ haptic	k
 haptic_effect	k
 hv_wdt_pet	k
 loader_return_after	kl
+loader_silence_after	l
 m2v_utrace	u
 machine_name	k
 membench	k

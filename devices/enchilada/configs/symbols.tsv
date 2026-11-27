@@ -1,0 +1,9 @@
+ENCHILADA_BUTTONS	arg	enchilada_buttons	Touch and buttons	k	hakios.enchilada_buttons.c
+ENCHILADA_BUTTONS_STEPS	arg	enchilada_buttons_steps	Touch and buttons	k	hakios.enchilada_buttons.c
+ENCHILADA_TOUCH	arg	enchilada_touch	Touch and buttons	k	hakios.enchilada_touch.c
+ENCHILADA_TOUCH_STEPS	arg	enchilada_touch_steps	Touch and buttons	k	hakios.enchilada_touch.c
+ENCHILADA_TOUCH_HZ	arg	enchilada_touch_hz	Touch and buttons	k	hakios.enchilada_touch.c
+ENCHILADA_TOUCH_RATE	arg	enchilada_touch_rate	Touch and buttons	k	hakios.enchilada_touch.c
+ENCHILADA_TOUCH_ORIENT	arg	enchilada_touch_orient	Touch and buttons	k	hakios.enchilada_touch.c
+ENCHILADA_TOUCH_PDT	arg	enchilada_touch_pdt	Touch and buttons	k	hakios.enchilada_touch.c
+ENCHILADA_TOUCH_POLL_ALL	arg	enchilada_touch_poll_all	Touch and buttons	k	hakios.enchilada_touch.c
