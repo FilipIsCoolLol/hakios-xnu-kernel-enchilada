@@ -17,7 +17,7 @@ The same container on its own (-c) is what the host sends to a U-Boot that is al
 usage: mkubootimg.py [-d DEVICE] [-u u-boot.bin] [-l loader.efi] [-p payload.bin] [-o out.img] [-c out.hkub] [--env F | --install]
        mkubootimg.py -p payload.bin -c x.hkub        the container alone
 """
-import argparse, gzip, os, struct, subprocess, sys, zlib
+import argparse, gzip, os, shutil, struct, subprocess, sys, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -69,10 +69,16 @@ def main():
         if not os.path.isfile(loader):
             loader = os.path.join(ROOT, 'prebuilt', 'loader.efi')
     dtb = os.path.join(dev, 'prebuilt', 'device-tree.dtb')
-    mkbootimg = os.path.join(dev, 'prebuilt', 'mkbootimg.py')
-    for path in (ub, loader, dtb, mkbootimg):
+    mkbootimg = shutil.which('mkbootimg')
+
+    for path in (ub, loader, dtb):
         if not os.path.isfile(path):
             sys.exit(f'mkubootimg.py: {path} not found')
+
+    if not mkbootimg:
+        sys.exit(
+            "mkubootimg.py: host tool 'mkbootimg' not found in PATH"
+        )
 
     u_boot = open(ub, 'rb').read()
     # ABL starts it as an arm64 Linux kernel: the header's magic "ARM\x64" at 0x38
@@ -110,7 +116,7 @@ def main():
     # no container: one zero byte for ABL, which hakios load does not take, so U-Boot waits for the host instead
     open(ramdisk, 'wb').write(hkub or b'\0')
     try:
-        subprocess.check_call([sys.executable, mkbootimg, '--kernel', kernel, '--ramdisk', ramdisk,
+        subprocess.check_call([mkbootimg, '--kernel', kernel, '--ramdisk', ramdisk,
                                '--header_version', '1', '-o', out])
     finally:
         os.unlink(kernel)
