@@ -34,6 +34,23 @@ Made by `tools/new-device.py` on 2026-11-13, from the file enchilada-oos11.fdt. 
 adb. The run scripts add it to the kernel command line. Where each argument comes from in the tree:
 `devices/redwood/README.md`.
 
+## Booting and input
+
+From the repository root, the current working OnePlus 6 boot command is:
+
+```sh
+DEVICE=enchilada XL_FIRMWARE=u-boot XL_CMDLINE=" bootcpu=7 cpus=4 debug=0x8 loader_silence_after=120 -enable_kprintf_spam systrace=0 buttons=1 buttons_steps=5 enchilada_touch=1 enchilada_touch_steps=4" XL_SECS=999999999 XL_FOLLOW=2 ./xl run
+```
+
+The input-related arguments are:
+
+- `buttons=1 buttons_steps=5`: enable the Enchilada PM8998 power and volume-button driver and run its full polling stage.
+- `enchilada_touch=1 enchilada_touch_steps=4`: enable the Synaptics S3706B touchscreen driver and run its contact-polling stage.
+
+This command intentionally omits `-v`, which `xl` otherwise adds by default. It also sets `systrace=0`, leaving the syscall trace hook disabled. Together these prevent the normal verbose XNU boot display and syscall-trace output, keeping the on-device console quiet.
+
+This is not a guarantee that every diagnostic source is disabled: the command retains `-enable_kprintf_spam`, which enables the extra `bsd_init` kprintf diagnostics. Loader log capture is also separate from verbose text displayed on the phone.
+
 ## What is this phone's own
 
 The kernel, loader and user space know nothing about a phone: addresses, interrupts, rails and firmware
