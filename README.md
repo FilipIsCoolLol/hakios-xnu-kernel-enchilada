@@ -9,6 +9,29 @@ Android.
 
 **Documentation:** [docs/](docs/index.md), and the site, [hackios-web.vercel.app](https://hackios-web.vercel.app).
 
+
+## OnePlus 6 port: independent project and graphics goals
+
+The Enchilada (OnePlus 6) port is an independent HakiOS device port. It is **not** a port of
+[ios-fajita](https://github.com/tre4surehunter9/ios-fajita) or [ios-sweet](https://github.com/dipa-studio/ios-sweet).
+These are separate projects with different kernel trees, device integration, driver architectures, GPU
+interfaces and graphics stacks. Sharing the SDM845 platform and Adreno 630 does not make their drivers
+or services interchangeable.
+
+The Fajita work is a technical reference for Adreno 630 hardware behaviour where its documentation and
+licensing permit. HakiOS keeps its own driver and graphics architecture. Hardware support must be adapted
+to HakiOS rather than transplanting the separate SweetGPU architecture.
+
+The graphics development order is:
+
+1. Bring up the Adreno 630 hardware backend and establish reliable **OpenGL ES** acceleration.
+2. Once OpenGL ES is working, continue with HakiOS's own **Metal** implementation.
+3. Vulkan is not a required milestone for this port at present.
+
+Other possible Enchilada hardware work, after the port is more stable, includes the earpiece speaker
+and the Alert Slider. These are future ideas, not current milestones.
+
+
 **News, 27 November 2026:** iOS now boots on the OnePlus 6 (128/8). With working multitouch, volume and power buttons, and no GPU aceleration.
 [Metal on the Adreno](docs/reference/metal.md),
 [the measurements](docs/reference/metal-measurements.md).
