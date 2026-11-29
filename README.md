@@ -27,6 +27,7 @@ Start with [Getting started](docs/getting-started/index.md), [On the phone](docs
 | [hakios-uefi](https://github.com/oosexgang/hakios-uefi) | the firmware that starts the loader: Mu-Silicium with HakiOS's boot path, banner and name, and HakiOS's U-Boot |
 | [hackios-web](https://github.com/oosexgang/hackios-web) | the website |
 | [hackios-xnu-userland](https://github.com/oosexgang/hackios-xnu-userland) | old: a pointer kept for its links. User space is `userland/` here |
+| [hackios-xnu-kernel-enchilada](https://github.com/FilipIsCoolLol/hakios-xnu-kernel-enchilada) | The Main repo for the OnePlus 6 |
 
 How they fit: [the repositories](docs/porting/repositories.md).
 
