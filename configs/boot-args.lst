@@ -82,6 +82,8 @@ cam_shutter	k
 cam_vblank	k
 cc_fade	u
 cpufreq	k
+cpufreq_log	k
+cpufreq_poll	k
 cpuload	k
 cpumask	l
 cpus	l
@@ -350,3 +352,10 @@ wifi_wait	k
 wifi_watch	k
 wifi_wide	k
 xpcproxy_idversion	k
+sdm845_cpufreq k
+bt_after k
+bt_baud k
+bt_mac k
+bt_extadv k
+bt_allcmds k
+bt_said k

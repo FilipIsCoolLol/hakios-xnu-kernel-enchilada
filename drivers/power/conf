@@ -14,8 +14,8 @@ driver CPUFREQ
 
 driver THERMAL
 	file    bsd/dev/hakios.thermal.c
-	help    the SoC's temperature sensors (thermal=1): kern.hakios.thermal_*, and the run handed back to the
-	help    loader when the phone gets too hot (thermal_stop=)
+	help    the SoC's temperature sensors, started automatically when built in (thermal=0 opts out):
+	help    kern.hakios.thermal_*; read only, no threshold or frequency changes
 
 driver PMIC
 	file    bsd/dev/hakios.pmic.c
@@ -24,3 +24,7 @@ driver PMIC
 driver BATTGUARD
 	file    bsd/dev/hakios.battguard.c
 	help    the run handed back to the loader before the battery is flat (battery_stop=<percent>)
+
+driver SDM845_CPUFREQ
+    file    bsd/dev/hakios.sdm845-cpufreq.c
+    help    read-only Qualcomm SDM845 CPUFREQ-HW v1 frequency monitor
