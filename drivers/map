@@ -6,13 +6,15 @@
 # xnu/export.sh copies them back, tools/drivers-check.py (and CI) checks that this list and the directories agree.
 # A new hakios.* file in bsd/dev/ or iokit/Kernel/ has to be listed here: export.sh refuses to guess.
 #
-# Subsystems: input storage gpu camera haptic audio power wifi bluetooth modem net core
+# Subsystems: input i2c storage gpu camera haptic audio power wifi bluetooth modem net core
 
 input    bsd/dev/hakios.goodix.c
 input    bsd/dev/hakios.focaltech_fw.h
 input    bsd/dev/hakios.input.c
 input    bsd/dev/hakios.buttons.c
 input    bsd/dev/hakios.virtio_input.c
+
+i2c      bsd/dev/hakios.geni_i2c.c
 
 storage  bsd/dev/hakios.ufs.c
 storage  bsd/dev/hakios.ufshc.c

@@ -46,12 +46,13 @@ driver SOUND
 Every `.c` and `.cpp` of `drivers/map` is built by exactly one `standard` line or `driver`, of the conf of its own subsystem;
 `tools/drivers-check.py` (CI) checks that, and a file that none builds would be in the tree and never compiled.
 
-The 25 drivers there are now, by subsystem:
+The 26 drivers there are now, by subsystem:
 
 | Subsystem | Drivers (`CONFIG_HAKIOS_*`) | Always built |
 |---|---|---|
 | core | `SOCINFO` | `hakios.version.c`, `hakios.platform.c`, `hakios.stubs.c` |
 | input | `VIRTIO_INPUT`, `GOODIX`, `BUTTONS` | `hakios.input.c` |
+| i2c | `GENI_I2C` | |
 | storage | `UFS`, `VIRTIO_BLK` | `hakios.image.c`, `hakios.sparse.c`, `hakios.apfs_check.c` |
 | gpu | `ADRENO` | |
 | camera | `CAMERA`, `TORCH` | |
