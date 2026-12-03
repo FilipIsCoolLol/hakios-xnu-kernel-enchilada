@@ -27,6 +27,8 @@ git checkout -q -b hakios "$TAG"
 [ "$(git rev-parse HEAD)" = "$BASE" ] || { echo "apply.sh: $TAG is $(git rev-parse HEAD), expected $BASE" >&2; false; }
 echo 'BUILD/' >> .git/info/exclude
 git apply --whitespace=nowarn "$HERE/hakios.patch"
+# GNU awk preserves these legacy unknown escapes, emitting invalid C from makesyscalls.sh.
+git apply --whitespace=nowarn "$HERE/hakios-linux.patch"
 cp -a "$HERE/files/." .
 # HFS Plus (the data volume): Apple's release, fetched like XNU, and this port's changes over it
 "$HERE/hfs/hfs.sh" put "$DIR"
