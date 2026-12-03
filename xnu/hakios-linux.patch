@@ -2,8 +2,8 @@ diff --git a/bsd/kern/makesyscalls.sh b/bsd/kern/makesyscalls.sh
 --- a/bsd/kern/makesyscalls.sh
 +++ b/bsd/kern/makesyscalls.sh
 @@ -674,1 +674,1 @@
--		printf("\t{ \\(sy_call_t *\\)(void (*)(void))%s, %s, %s, %s, %s},",
+-		printf("\t{ \(sy_call_t *\)(void (*)(void))%s, %s, %s, %s, %s},",
 +		printf("\t{ (sy_call_t *)(void (*)(void))%s, %s, %s, %s, %s},",
 @@ -681,1 +681,1 @@
--		printf("\t{ \\(sy_call_t *\\)(void (*)(void))%s, %s, %s, %s},\\n",
-+		printf("\t{ (sy_call_t *)(void (*)(void))%s, %s, %s, %s},\\n",
+-		printf("\t{ \(sy_call_t *\)(void (*)(void))%s, %s, %s, %s},\n",
++		printf("\t{ (sy_call_t *)(void (*)(void))%s, %s, %s, %s},\n",
