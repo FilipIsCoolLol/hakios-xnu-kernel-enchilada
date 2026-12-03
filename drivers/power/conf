@@ -28,3 +28,8 @@ driver BATTGUARD
 driver SDM845_CPUFREQ
     file    bsd/dev/hakios.sdm845-cpufreq.c
     help    read-only Qualcomm SDM845 CPUFREQ-HW v1 frequency monitor
+
+driver ENCHILADA_BQ27XXX
+    file    bsd/dev/hakios.enchilada_bq27xxx.c
+    requires GENI_I2C
+    help    read-only OnePlus 6 I2C10 TI bq27411/bq27541 fuel gauge (kern.hakios.bq27xxx_*)
