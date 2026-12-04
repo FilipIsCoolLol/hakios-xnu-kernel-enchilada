@@ -46,20 +46,21 @@ driver SOUND
 Every `.c` and `.cpp` of `drivers/map` is built by exactly one `standard` line or `driver`, of the conf of its own subsystem;
 `tools/drivers-check.py` (CI) checks that, and a file that none builds would be in the tree and never compiled.
 
-The 25 drivers there are now, by subsystem:
+The 29 drivers there are now, by subsystem:
 
 | Subsystem | Drivers (`CONFIG_HAKIOS_*`) | Always built |
 |---|---|---|
 | core | `SOCINFO` | `hakios.version.c`, `hakios.platform.c`, `hakios.stubs.c` |
 | input | `VIRTIO_INPUT`, `GOODIX`, `BUTTONS` | `hakios.input.c` |
+| i2c | `GENI_I2C` | |
 | storage | `UFS`, `VIRTIO_BLK` | `hakios.image.c`, `hakios.sparse.c`, `hakios.apfs_check.c` |
 | gpu | `ADRENO` | |
 | camera | `CAMERA`, `TORCH` | |
 | haptic | `HAPTIC` | |
 | audio | `ADSP`, `SPEAKER`, `SOUND` (requires ADSP, SPEAKER), `MIC` (requires ADSP, SOUND), `VIRTIO_SOUND` | `hakios.audio.c` |
-| power | `BATTERY`, `CPUFREQ`, `THERMAL`, `PMIC`, `BATTGUARD` | |
+| power | `BATTERY`, `CPUFREQ`, `SDM845_CPUFREQ`, `ENCHILADA_BQ27XXX` (requires GENI_I2C), `THERMAL`, `PMIC`, `BATTGUARD` | |
 | wifi | `WIFI` (requires QMI) | |
-| bluetooth | `BT` | |
+| bluetooth | `BT`, `BT3990` | |
 | modem | `QMI`, `MODEM` (requires QMI, UFS) | |
 | net | `VIRTIO_NET` | `hakios.net.c` |
 
