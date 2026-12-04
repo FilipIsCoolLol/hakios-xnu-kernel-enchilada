@@ -4,9 +4,14 @@
 
 driver BATTERY
 	file    bsd/dev/hakios.battery.c
+	requires BATTERY_IOKIT
+	help    the legacy loader/ADSP battery reader and its kern.hakios.battery_* values
+	help    (the IOKit power-source service is built separately as BATTERY_IOKIT)
+
+driver BATTERY_IOKIT
 	file    iokit/Kernel/hakios.battery.cpp iokitcpp
-	help    the battery: kern.hakios.battery_*, and HakiosBattery, the IOPMPowerSource Darwin reads the charge from
-	help    (the state comes from the audio DSP's battery manager, with adsp=1)
+	default y
+	help    IOPMPowerSource service: publishes battery readings to powerd, SpringBoard and Settings
 
 driver CPUFREQ
 	file    bsd/dev/hakios.cpufreq.c
@@ -28,3 +33,8 @@ driver BATTGUARD
 driver SDM845_CPUFREQ
     file    bsd/dev/hakios.sdm845-cpufreq.c
     help    read-only Qualcomm SDM845 CPUFREQ-HW v1 frequency monitor
+
+driver ENCHILADA_BQ27XXX
+    file    bsd/dev/hakios.enchilada_bq27xxx.c
+    requires GENI_I2C BATTERY_IOKIT
+    help    OnePlus 6 I2C10 TI bq27411/bq27541 fuel gauge, reported to IOPMPowerSource; bq27xxx=0 disables startup

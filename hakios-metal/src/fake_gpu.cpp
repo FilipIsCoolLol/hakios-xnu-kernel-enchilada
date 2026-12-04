@@ -167,7 +167,8 @@ bool allZero(const uint32_t* d, uint32_t n) {
 }
 }  // namespace
 
-FakeGpu::FakeGpu(bool async, uint32_t delayUs, bool recovers) : async_(async), recovers_(recovers), delayUs_(delayUs) {
+FakeGpu::FakeGpu(bool async, uint32_t delayUs, bool recovers, uint64_t firstIova) : async_(async), recovers_(recovers), delayUs_(delayUs) {
+    nextIova_ = firstIova;
     if (async_) {
         thread_ = std::thread([this] { worker(); });
     }

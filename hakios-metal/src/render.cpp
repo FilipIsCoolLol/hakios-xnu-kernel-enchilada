@@ -1154,7 +1154,26 @@ void passStart(pm4::Stream& stream, uint32_t W, uint32_t H, uint64_t table, cons
         event(stream, CACHE_INVALIDATE);
         reg(stream, REG_A6XX_HLSQ_INVALIDATE_CMD, hlsqInvalidateCmdAll());
         stream.waitForIdle();
-        for (const RegWrite& w : kStaticState) reg(stream, w.reg, w.value);
+        for (const RegWrite& w : kStaticState) {
+            // Mesa 25.0.7 freedreno_devices.py GPUId(630). These registers differ
+            // from the A635 profile even though the PM4 packet layout is shared.
+            uint32_t value = w.value;
+            if (o.a630) {
+                switch (w.reg) {
+                case REG_A6XX_TPL1_DBG_ECO_CNTL: value = 0x00108000; break;
+                case REG_A6XX_GRAS_DBG_ECO_CNTL: value = 0x00000880; break;
+                case REG_A6XX_SP_CHICKEN_BITS: value = 0x00001430; break;
+                case REG_A6XX_UCHE_CLIENT_PF: value = 0x00000004; break;
+                case REG_A6XX_SP_DBG_ECO_CNTL: value = 0; break;
+                case REG_A6XX_HLSQ_DBG_ECO_CNTL: value = 0x00080000; break;
+                case REG_A6XX_RB_UNKNOWN_8E01: value = 1; break;
+                case REG_A6XX_VPC_DBG_ECO_CNTL: value = 0; break;
+                case REG_A6XX_UCHE_UNKNOWN_0E12: value = 0x10000001; break;
+                default: break;
+                }
+            }
+            reg(stream, w.reg, value);
+        }
         {
             uint32_t w[3] = {setDrawState0(0, CP_SET_DRAW_STATE__0_DISABLE_ALL_GROUPS, 0), 0, 0};
             stream.packet(CP_SET_DRAW_STATE, w, 3);

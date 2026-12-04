@@ -124,3 +124,6 @@ __pycache__/
 
 # Android platform-tools for xl on a Mac (tools/macos-bin/README.md): not part of the repository
 /tools/macos-bin/platform-tools
+
+# Extract locally from your own OnePlus 6
+/devices/enchilada/prebuilt/device-tree.dtb

@@ -4,4 +4,5 @@ driver ENCHILADA_BUTTONS
 
 driver ENCHILADA_TOUCH
         file    bsd/dev/hakios.enchilada_touch.c
+        requires GENI_I2C
         help    OnePlus 6 Synaptics S3706B touchscreen (enchilada_touch=1)

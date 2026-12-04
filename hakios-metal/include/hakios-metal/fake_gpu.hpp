@@ -164,7 +164,8 @@ public:
     // ASYNC: submissions run on a thread of their own, after DELAY_US each, as the real GPU runs them after the call
     // has returned; otherwise at once, inside the submit call. RECOVERS: the kernel resets the GPU after a hang
     // (gpu_recover=1); false is the kernel without it, where the first hang ends every later wait at once.
-    explicit FakeGpu(bool async = false, uint32_t delayUs = 0, bool recovers = true);
+    explicit FakeGpu(bool async = false, uint32_t delayUs = 0, bool recovers = true,
+                     uint64_t firstIova = 0x100000000ull);
     ~FakeGpu() override;
 
     int call(uint32_t request, void* data, size_t size) override;

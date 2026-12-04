@@ -6,13 +6,15 @@
 # xnu/export.sh copies them back, tools/drivers-check.py (and CI) checks that this list and the directories agree.
 # A new hakios.* file in bsd/dev/ or iokit/Kernel/ has to be listed here: export.sh refuses to guess.
 #
-# Subsystems: input storage gpu camera haptic audio power wifi bluetooth modem net core
+# Subsystems: input i2c storage gpu camera haptic audio power wifi bluetooth modem net core
 
 input    bsd/dev/hakios.goodix.c
 input    bsd/dev/hakios.focaltech_fw.h
 input    bsd/dev/hakios.input.c
 input    bsd/dev/hakios.buttons.c
 input    bsd/dev/hakios.virtio_input.c
+
+i2c      bsd/dev/hakios.geni_i2c.c
 
 storage  bsd/dev/hakios.ufs.c
 storage  bsd/dev/hakios.ufshc.c
@@ -68,7 +70,33 @@ power   bsd/dev/hakios.pmic.c
 power   bsd/dev/hakios.battguard.c
 bluetooth bsd/dev/hakios.bt.c
 power    bsd/dev/hakios.sdm845-cpufreq.c
+power    bsd/dev/hakios.enchilada_bq27xxx.c
 bluetooth bsd/dev/hakios.bt3990.c
 bluetooth bsd/dev/hakios.bthci.c
 bluetooth bsd/dev/hakios.btsk.c
 bluetooth iokit/Kernel/hakios.bluetooth.cpp
+
+# Enchilada Adreno 630: compiled source and all local include dependencies
+gpu      bsd/dev/hakios.a630.alpha09.inc
+gpu      bsd/dev/hakios.a630.alpha091.inc
+gpu      bsd/dev/hakios.a630.alpha092.inc
+gpu      bsd/dev/hakios.a630.alpha093.inc
+gpu      bsd/dev/hakios.a630.alpha094.inc
+gpu      bsd/dev/hakios.a630.alpha096.inc
+gpu      bsd/dev/hakios.a630.alpha096.manifest.inc
+gpu      bsd/dev/hakios.a630.alpha097.inc
+gpu      bsd/dev/hakios.a630.alpha099a.inc
+gpu      bsd/dev/hakios.a630.alpha099b.inc
+gpu      bsd/dev/hakios.a630.alpha099c.inc
+gpu      bsd/dev/hakios.a630.alpha099d.inc
+gpu      bsd/dev/hakios.a630.alpha099e.inc
+gpu      bsd/dev/hakios.a630.alpha099f.inc
+gpu      bsd/dev/hakios.a630.alpha100.inc
+gpu      bsd/dev/hakios.a630.beta-fixture.inc
+gpu      bsd/dev/hakios.a630.beta-memory.h
+gpu      bsd/dev/hakios.a630.beta-service.inc
+gpu      bsd/dev/hakios.a630.beta.inc
+gpu      bsd/dev/hakios.a630.c
+gpu      bsd/dev/hakios.a630.gmu.inc
+gpu      bsd/dev/hakios.a630.sqe.inc
+gpu      bsd/dev/hakios.a630.zap.inc

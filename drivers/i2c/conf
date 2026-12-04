@@ -1,0 +1,7 @@
+# drivers/i2c/conf: reusable Qualcomm GENI serial-engine I2C transfer core.
+# Board clients own controller mapping, clocks, pins, power rails and transfer serialization.
+
+driver GENI_I2C
+	file    bsd/dev/hakios.geni_i2c.c
+	default n
+	help    FIFO/PIO transfers for Qualcomm GENI I2C serial engines; a board client supplies controller resources

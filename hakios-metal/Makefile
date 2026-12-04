@@ -71,6 +71,22 @@ $(HOSTOUT)/sweep: tools/sweep.cpp $(HOST) $(wildcard include/hakios-metal/*.hpp)
 
 sweep: $(HOSTOUT)/sweep
 
+# Compact A630 beta diagnostics. Neither target needs Mesa or an Apple shader.
+$(HOSTOUT)/a630-beta-fixture: tools/a630-beta-fixture.cpp tools/a630-beta-scene.hpp $(HOST) $(wildcard include/hakios-metal/*.hpp)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -pthread -o $@ tools/a630-beta-fixture.cpp $(HOST) $(HOSTLIBS)
+
+.PHONY: a630-beta-fixture a630-beta-ios
+a630-beta-fixture: $(HOSTOUT)/a630-beta-fixture
+	$(HOSTOUT)/a630-beta-fixture > ../drivers/gpu/hakios.a630.beta-fixture.inc.tmp
+	mv ../drivers/gpu/hakios.a630.beta-fixture.inc.tmp ../drivers/gpu/hakios.a630.beta-fixture.inc
+
+out/ios/a630-beta-probe: tools/a630-beta-probe.cpp tools/a630-beta-scene.hpp out/ios/libhakios-metal.a
+	$(IOS_CXX) $(IOS_CXXFLAGS) -Iinclude -o $@ tools/a630-beta-probe.cpp out/ios/libhakios-metal.a $(IOS_LIBS) \
+		-framework IOKit -framework CoreFoundation -framework IOSurface
+
+a630-beta-ios: out/ios/a630-beta-probe
+
 # (with the compiler in, compiler_test compiles every tools/kernels/*.ll against its fixture: their bitcode must be there)
 test: $(HOSTOUT)/tests $(if $(strip $(MESA)),$(KERNEL_BC))
 	$(HOSTOUT)/tests
