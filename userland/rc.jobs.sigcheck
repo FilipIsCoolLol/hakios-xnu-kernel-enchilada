@@ -1,0 +1,5 @@
+# Diagnostic for the Firefox crash (not for a shipped image): what dyld is
+# refused, and what the kernel says when asked about the same signature.
+/redwood/bin/sigcheck
+# and whether the radio joined a network by itself, for the SSH route
+/redwood/bin/net_test wait 30

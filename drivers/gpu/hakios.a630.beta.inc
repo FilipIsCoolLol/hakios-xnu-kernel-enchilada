@@ -177,7 +177,7 @@ a630_beta_run(unsigned stage)
     if (a630_beta_attempted || stage<1 || stage>10) return false;
     a630_beta_attempted=true;
     if (stage==10)
-        a630_note("a630: Beta 1, opt-in B9A 256x256 cube diagnostic (hardware validation pending)\n");
+        a630_note("a630: Beta 1, opt-in B9A 256x256 cube diagnostic; iOS rendering is a separate check\n");
     else
         a630_note("a630: Beta 1, cumulative stage B%u (hardware validation pending)\n",stage);
     if (!a630_a097_complete || a630_a093_gmu_chipid()!=A630_A100_EXPECTED_GMU_CHIPID) return false;

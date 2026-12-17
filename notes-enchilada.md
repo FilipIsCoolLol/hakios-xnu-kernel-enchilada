@@ -1,12 +1,12 @@
 # OnePlus 6 HakiOS Port Notes
 
-**Device:** OnePlus 6 (`enchilada`)  
-**SoC:** Qualcomm Snapdragon 845 (`SDM845`)  
-**Kernel:** Apple XNU `xnu-8796.121.2`  
-**Kernel version reported at boot:** Darwin Kernel Version `22.5.0`  
-**iOS userspace used for testing:** iOS 16.5  
-**Project:** HakiOS, adapted for the OnePlus 6  
-**Maintainer:** Filip  
+**Device:** OnePlus 6 (`enchilada`)
+**SoC:** Qualcomm Snapdragon 845 (`SDM845`)
+**Kernel:** Apple XNU `xnu-8796.121.2`
+**Kernel version reported at boot:** Darwin Kernel Version `22.5.0`
+**iOS userspace used for testing:** iOS 16.5
+**Project:** HakiOS, adapted for the OnePlus 6
+**Maintainer:** Filip
 
 This document records the bring-up work, the decisions made, the tests that passed, and the work that remains. It describes the local OnePlus 6 port based on the HakiOS/XNU 8796.121.2 code line. It should not be confused with the newer, separately developed `common` branch of the upstream repository.
 
@@ -586,3 +586,838 @@ The project moved from an experimental OnePlus 6 boot path with unreliable USB c
 The final breakthrough was booting iOS normally and discovering that the existing HakiOS input bridge already consumed the events published by the Enchilada driver. Settings and Control Center could be navigated with the phone's physical touchscreen without duplicating the driver or modifying the injector.
 
 **Current headline result: iOS 16.5 boots on the OnePlus 6, and basic physical touchscreen navigation works.** Brightness control, performance, multitouch validation and the remaining hardware integrations are still separate tasks.
+
+## Adreno 630 port architecture audit
+
+- Audited HakiOS's existing Adreno 642L backend.
+- Audited the HakiosGPU IOKit user client.
+- Confirmed the user client calls a low-level hakios_gpu_* interface.
+- The user client already handles buffer allocation, IOSurfaces,
+  mappings, MSM DRM requests, submissions and fences.
+- The existing hardware backend is specific to the POCO X5 Pro
+  Adreno 642L and its A660 firmware.
+- Enchilada uses Adreno 630, chip ID 0x06030001.
+- Enchilada DTB reports highest-bank-bit 15 and UBWC mode 2.
+- Fajita uses a different SweetGPU/NativeAdreno user-client architecture.
+- Decision: preserve HakiOS's existing HakiosGPU service and
+  implement a new A630 hardware backend behind its existing interface.
+- Proposed backend: drivers/gpu/hakios.adreno630.c
+- Keep the existing Adreno 642L backend untouched.
+
+Next:
+1. Separate the shared GPU IOKit service in drivers/gpu/conf.
+2. Create the A630 backend skeleton.
+3. Port the A630 power, clock, GMU and SMMU initialization.
+4. Implement the HakiOS GPU backend interface.
+5. Test GPU command submissions and fences.
+
+### First hardware test
+
+- **Date:** November 28, 2026
+- **Device:** OnePlus 6 (enchilada)
+- **SoC:** Qualcomm Snapdragon 845 (SDM845)
+- **GPU:** Adreno 630
+**Branch:** `gpu-a630-prototype`
+
+Alpha 0.1 successfully compiled and linked into the XNU kernel.
+
+- AArch64 driver compilation passed.
+- Kernel Mach-O binary generated.
+- Kernel size: approximately 15 MB.
+- SHA-256: `21d53d7da35c95a8e1a0cab1a47b554aab562d454724197e31c2f707757bc825`
+- Build exited with status 2 during XNU kext symbol-set validation. The kernel binary was nevertheless generated.
+
+### GCC read-only diagnostic: PASSED
+
+Boot arguments included:
+
+`adreno=1`
+
+The driver successfully discovered the GPU resources from the Enchilada device tree:
+
+| Resource | Address |
+|---|---:|
+| GPU | `0x05000000` |
+| GMU | `0x0506A000` |
+| SMMU | `0x05040000` |
+| GPUCC | `0x05090000` |
+| Chip ID | `0x06030001` |
+
+GCC register observations:
+
+| Register | Offset | Value |
+|---|---:|---:|
+| GPU AHB clock | `0x71004` | `0x00000001` |
+| GPU MEMNOC GFX clock | `0x7100C` | `0x80004220` |
+| GPU SNOC DVM GFX clock | `0x71018` | `0x80000001` |
+| DDRSS GPU AXI clock | `0x44038` | `0x00000000` |
+| GPU IREF clock | `0x8C010` | `0x00000001` |
+| GPU VS clock | `0x7A04C` | `0x80000000` |
+| PLL vote register | `0x52004` | `0x01601D7B` |
+
+The GPU AHB register indicated that its bus was on.
+
+**Important:** These were read-only GCC clock-controller observations. The driver did not access or initialize the Adreno 630 3D core.
+
+No GPU, GMU, SMMU, power, clock, firmware or TrustZone writes were performed.
+
+### Boot outcome
+
+The kernel successfully reached BSD initialization and executed the A630 diagnostic.
+
+The boot subsequently panicked:
+
+`Process 1 exec of /sbin/launchd failed, errno 2`
+
+This indicates that `launchd` was missing from the active root filesystem. The iOS userspace did not start. This is separate from the successful GPU diagnostic.
+
+### Current implementation status
+
+- [x] A630 backend added.
+- [x] Shared GPU service integration.
+- [x] Driver compiles.
+- [x] Kernel links and generates a Mach-O binary.
+- [x] Enchilada GPU resources discovered.
+- [x] GCC read-only register survey.
+- [ ] GPUCC read-only diagnostics.
+- [ ] GPU power sequencing.
+- [ ] Clock initialization.
+- [ ] GMU initialization.
+- [ ] SMMU initialization.
+- [ ] GPU firmware loading.
+- [ ] Command processor initialization.
+- [ ] GPU memory and submission tests.
+- [ ] Mesa Freedreno integration.
+- [ ] OpenGL ES acceleration.
+
+### First test log
+
+`logs/205309-run.log`
+
+Local copy:
+
+`~/enchilada-a630-alpha01.log`
+
+### Next milestone
+
+Investigate and validate GPUCC read-only register access before attempting any hardware initialization or power-state changes.
+
+## 2026-11-29: Alpha 0.3, First Successful Adreno 630 CX Power-On
+
+**Status: SUCCESSFUL FIRST HARDWARE POWER-ON**
+
+Alpha 0.3 successfully powered on the Snapdragon 845 Adreno 630 CX power domain on the OnePlus 6 (enchilada).
+
+This is the first confirmed hardware power-domain transition in the Enchilada Adreno 630 port. Previously, Alpha 0.1 and Alpha 0.2 only performed read-only GCC and GPUCC register surveys.
+
+### Alpha 0.3 changes
+
+- Removed the redundant short GPUCC register survey.
+- Retained the complete 15-register GPUCC survey.
+- Reworked the old GPUCC reader into a mapping preflight.
+- Reused the existing GPUCC mapping in the CX power-on helper.
+- Added stage 3 for SDM845 CX GDSC power-domain bring-up.
+- Added GDSC wait-field configuration and read-back verification.
+- Added a bounded power-on status poll with a 2,000 µs timeout.
+- Kept GX, GMU clocks and firmware, SMMU configuration, and GPU execution disabled.
+
+### Build result
+
+Ran `make kernel`.
+
+The following operations succeeded:
+
+- `CC hakios.a630.o`
+- `LD mach.development.bcm2837.unstripped`
+- Kernel image generation and stripping.
+- The build script produced `hakios-kernel`.
+
+The build script ultimately returned exit status 2 because the XNU kext symbol-set checks failed (`Libkern.symbolset`, `IOKit.symbolset`, and `Private.symbolset`, among others).
+
+The generated kernel was verified to contain the Alpha 0.3 version strings and stage 3 diagnostic string using:
+
+```bash
+strings hakios-kernel | grep -E 'alpha 0.3|stage 3/3'
+```
+
+**Build qualification:** The kernel compiled and linked, but the overall build did not finish with exit status 0 because of the downstream symbol-set validation failures.
+
+### Hardware test
+
+Date: 2026-11-29
+
+Device: OnePlus 6, `enchilada`, Snapdragon 845, Adreno 630.
+
+Boot method: XNULOADER with U-Boot, RAM boot. No partitions were flashed.
+
+Boot argument:
+
+```text
+adreno=3
+```
+
+The actual boot log is:
+
+```text
+logs/095744-run.log
+```
+
+The driver confirmed:
+
+```text
+a630: Enchilada Adreno 630 alpha 0.3, requested stage=3
+a630: CX-only power mode: stage 3 writes CX GDSCR; GX, GMU clocks, SMMU, firmware and TrustZone remain untouched
+```
+
+### CX GDSC register results
+
+Initial register readings:
+
+| Register | Address | Initial value |
+|---|---:|---:|
+| CX GDSCR | `0x106c` | `0x00222001` |
+| CX HW status/control | `0x1540` | `0x00005ff4` |
+
+The driver configured the CX GDSC wait fields:
+
+```text
+old=0x00222001
+new=0x00288001
+mask=0x00fff006
+```
+
+Configuration read-back succeeded:
+
+```text
+CX GDSCR configuration read-back = 0x00288001
+```
+
+The driver then cleared `SW_COLLAPSE` to request CX power-on.
+
+Final register readings:
+
+| Register | Address | Final value |
+|---|---:|---:|
+| CX GDSCR | `0x106c` | `0xf8288000` |
+| CX HW status/control | `0x1540` | `0x80001fe0` |
+
+Bit 31 was set in both final readings. The driver observed the expected power-on status before the 2,000 µs timeout.
+
+The actual hardware log reported:
+
+```text
+a630: CX GDSCR after request = 0xf8288000
+a630: CX HW status after request = 0x80001fe0
+a630: CX power domain is ON; GX, GMU clocks, firmware, SMMU and GPU execution remain untouched
+a630: stage 3 complete; CX is on, all later GPU stages remain disabled
+```
+
+### What this proves
+
+- The Alpha 0.3 kernel executed on the physical OnePlus 6.
+- The GCC GPU configuration AHB gate was accessible.
+- The GPUCC register mapping worked.
+- The CX GDSC timing configuration was accepted and read back.
+- The CX power-on request succeeded.
+- Hardware status confirmed that CX reached the ON state.
+- The driver completed stage 3 without reporting a power-on timeout.
+
+This is a genuine hardware power-domain transition, not just a successful compilation or register read.
+
+### Remaining limitations
+
+This milestone does not establish that the complete Adreno 630 GPU is operational.
+
+The following remain unimplemented or disabled:
+
+- GX power-up.
+- GMU initialization and firmware loading.
+- GPU clocks and PLL configuration.
+- SMMU initialization.
+- GPU memory management and command submission.
+- OpenGL ES acceleration through Mesa Freedreno.
+- HakiOS Metal support.
+
+The test has succeeded once. Repeated power-on tests after complete power cycles are still needed before treating CX bring-up as stable.
+
+### Next milestone
+
+**Alpha 0.4: CX stability and clock preparation.**
+
+Priorities:
+
+1. Repeat the CX power-on test after a full device power cycle.
+2. Capture and compare GPUCC/GCC register values before and after CX activation.
+3. Verify the CX power state remains stable.
+4. Investigate the board-specific requirements for GX and GMU initialization.
+5. Keep GPU execution disabled until the power and clock dependencies are understood.
+
+**Milestone achieved: First successful Adreno 630 CX power-domain activation on OnePlus 6.**
+
+# Enchilada Adreno 630 Bring-up, Alpha 0.4
+
+**Date:** 2026-11-29
+**Device:** OnePlus 6, Snapdragon 845, Adreno 630
+**Driver:** `drivers/gpu/hakios.a630.c`
+
+## Goal
+
+Add a CX power-domain stability test and post-power hardware snapshots.
+
+Alpha 0.4 retains the successful Alpha 0.3 stage 3 implementation and introduces stage 4.
+
+## Stage 3: CX power-domain bring-up
+
+The driver configures the CX GDSC timing fields and requests the CX power domain to turn on.
+
+Observed hardware values:
+
+| Register | Value |
+|---|---:|
+| Initial CX GDSCR | `0x00222001` |
+| Configured CX GDSCR | `0x00288001` |
+| GDSCR after power request | `0xf8288000` |
+| CX hardware status/control | `0x80001fe0` |
+
+The driver successfully confirmed that the CX power domain was ON.
+
+## Stage 4: CX stability test
+
+Stage 4 performs 100 consecutive read-only checks, spaced 10,000 microseconds apart.
+
+Each sample checks the CX power state and confirms that the software collapse request remains cleared.
+
+**Result: 100/100 samples passed.**
+
+The CX domain remained ON for the entire sampling period.
+
+## Post-CX GPUCC snapshot
+
+All 15 GPUCC registers were read successfully.
+
+| Register | Value |
+|---|---:|
+| `cx_gdscr` | `0xf8288000` |
+| `cx_hw_ctrl` | `0x80001fe0` |
+| `gx_gdscr` | `0x00222001` |
+| `gx_clamp_io` | `0x00000001` |
+| `gx_sw_reset` | `0x00000000` |
+| `pll1_mode` | `0x00000000` |
+| `pll1_multiplier` | `0x00000000` |
+| `gmu_rcgr_cmd` | `0x80000000` |
+| `gmu_rcgr_src` | `0x00000000` |
+| `cxo_aon_cbcr` | `0x00000000` |
+| `gx_gmu_cbcr` | `0x80000000` |
+| `ahb_cbcr` | `0x00000001` |
+| `cx_gmu_cbcr` | `0x80004220` |
+| `cxo_cbcr` | `0x00000001` |
+| `smmu_vote_cbcr` | `0x80000000` |
+
+## Post-CX GCC snapshot
+
+All six GCC registers were successfully read in the corrected Alpha 0.4.1 test.
+
+The values are recorded in the Alpha 0.4.1 note.
+
+## Important limitations
+
+Alpha 0.4 does **not** initialize the complete GPU.
+
+It does not:
+- Enable GX.
+- Start the GMU.
+- Configure or enable GPU execution clocks.
+- Initialize the SMMU.
+- Load GPU firmware.
+- Submit GPU commands.
+
+Stage 4 is read-only. Stage 3 performs the CX power-domain configuration and power request.
+
+## Initial issue
+
+The first Alpha 0.4 implementation mapped too small a GCC MMIO range. Its post-power snapshot attempted to read `gpu_iref_clk` at offset `0x8c010`, outside the mapped range.
+
+This caused a kernel data abort. The issue was corrected in Alpha 0.4.1.
+
+## Result
+
+**Alpha 0.4 stage 4 passed on the physical OnePlus 6.**
+
+The CX domain remained powered for all 100 samples, and all 15 GPUCC registers were readable.
+
+The GCC mapping bug was addressed in Alpha 0.4.1.
+
+# Enchilada Adreno 630 Bring-up, Alpha 0.4.1
+
+**Date:** 2026-11-29
+**Device:** OnePlus 6, Snapdragon 845, Adreno 630
+**Driver:** `drivers/gpu/hakios.a630.c`
+
+## Purpose
+
+Alpha 0.4.1 is a bug-fix release for Alpha 0.4.
+
+It fixes an out-of-range GCC MMIO read discovered during the first physical Alpha 0.4 test.
+
+## Bug
+
+The Alpha 0.4 stage 4 function mapped GCC using:
+
+```c
+const vm_size_t gcc_size = (vm_size_t)0x00080000;
+```
+
+However, the post-CX GCC snapshot also reads:
+
+```c
+gpu_iref_clk offset=0x8c010
+```
+
+The register offset was outside the mapped range.
+
+This caused a kernel data abort while the driver was collecting its post-power snapshot.
+
+## Fix
+
+The GCC mapping size was increased to `0x001f0000` inside `a630_alpha04_cx_stability()`.
+
+```c
+const vm_size_t gcc_size = (vm_size_t)0x001f0000;
+```
+
+The physical mapping base remains `0x00100000`.
+
+This allows the mapping to cover all six GCC snapshot registers, including `gpu_iref_clk` at offset `0x8c010`.
+
+A source backup was saved as:
+
+`drivers/gpu/hakios.a630.c.alpha04-gcc-range.bak`
+
+No additional GPU register writes or hardware initialization stages were introduced.
+
+## Physical hardware test
+
+The corrected kernel was booted on the OnePlus 6 using:
+
+```text
+adreno=4
+```
+
+### CX stability
+
+```text
+a630: checking CX POWER_ON for 100 samples, interval=10000 us
+a630: CX remained ON for all 100 samples
+```
+
+**Result: PASS, 100/100 samples.**
+
+### GPUCC snapshot
+
+All 15 post-CX GPUCC register reads completed successfully.
+
+The CX power state remained:
+
+```text
+CX GDSCR:      0xf8288000
+CX HW status:  0x80001fe0
+```
+
+GX remained unpowered:
+
+```text
+GX GDSCR:      0x00222001
+GX clamp I/O:  0x00000001
+```
+
+### GCC snapshot
+
+All six post-CX GCC reads completed successfully:
+
+```text
+gpu_memnoc_gfx_clk  = 0x80004220
+gpu_snoc_dvm_gfx_clk = 0x00000001
+ddrss_gpu_axi_clk   = 0x80000000
+gpu_iref_clk        = 0x00000001
+gpu_vs_clk          = 0x80000000
+gpu_pll_vote        = 0x01601d7b
+```
+
+The previously failing `gpu_iref_clk` read now succeeds.
+
+The driver reported:
+
+```text
+a630: Alpha 0.4 complete; no clock, GX, GMU, SMMU, firmware, or GPU-execution writes performed
+a630: stage 4 complete; CX stability checks and read-only snapshots passed
+```
+
+## Boot outcome
+
+After the GPU test completed, XNU continued booting.
+
+The following operations succeeded:
+- BSD initialization.
+- RAM disk mounting.
+- CPU initialization.
+- Touchscreen initialization and polling.
+- GPU stage 4.
+- Post-CX GPUCC and GCC snapshots.
+
+The eventual panic occurred when XNU tried to execute `/sbin/launchd`:
+
+```text
+panic: Process 1 exec of /sbin/launchd failed, errno 2
+```
+
+`errno 2` indicates that the executable could not be found.
+
+This is a missing init executable in the boot environment. It is not a GPU driver failure.
+
+## CPU observation
+
+This test used `cpus=4`.
+
+The kernel registered and brought all four requested processors online:
+
+```text
+GenericARMPE: 4 of 4 processors are running
+```
+
+This confirms the four-CPU configuration works. It does not test configurations with more than four CPUs.
+
+## Version string discrepancy
+
+The runtime banner still reports:
+
+```text
+Enchilada Adreno 630 alpha 0.3
+```
+
+This is a stale version string. The Alpha 0.4 stage 4 implementation was present and executed successfully, as confirmed by the stage 4 and Alpha 0.4 completion messages.
+
+## Result
+
+**Alpha 0.4.1 successfully fixes the Alpha 0.4 GCC mapping bug.**
+
+The physical device completed the entire CX stability test and all post-power register snapshots.
+
+The CX power domain remained ON throughout the 100-sample test.
+
+GX, GMU, SMMU initialization, firmware loading, and GPU command execution remain future work.
+
+**Next milestone:** Investigate the remaining GPU power and initialization sequence, especially GX and GMU, before attempting actual GPU execution.
+
+# Enchilada Adreno 630 Bring-up, Alpha 0.6 and Future Roadmap
+
+**Date:** 2026-11-29
+**Device:** OnePlus 6 (enchilada), Snapdragon 845, Adreno 630
+**Driver:** `drivers/gpu/hakios.a630.c`
+
+## Alpha 0.6: Stage 7 completed
+
+Alpha 0.6 successfully completed the first physical Enchilada RSCC/RPMh register survey.
+
+The test followed a complete device power cycle and executed all seven stages.
+
+### Results
+
+| Stage | Result |
+|---|---|
+| Stage 1: GCC survey | PASS |
+| Stage 2: GPUCC survey | PASS |
+| Stage 3: CX power activation | PASS |
+| Stage 4: CX stability | PASS, 100/100 samples |
+| Stage 5: GMU support clocks | PASS |
+| Stage 6: GMU counter | PASS |
+| Stage 7: RSCC/RPMh survey | PASS |
+
+### Stage 6: GMU counter
+
+The GMU always-on counter measured:
+
+```text
+before       = 0x186c1ef
+after        = 0x189fbc4
+delta        = 211413
+elapsed_ns   = 11011354
+rate_hz      = 19199546
+```
+
+This confirms that the counter runs near its expected 19.2 MHz frequency.
+
+### Stage 7: RSCC register survey
+
+The Enchilada RSCC window was successfully mapped inside the existing GMU mapping.
+
+| Register | Offset | Value |
+|---|---:|---:|
+| RSC status 0 | `0x0010` | `0x00000000` |
+| PDC slave ID | `0x002c` | `0x00000001` |
+| Sequence busy | `0x0404` | `0x00000000` |
+| Sequence memory 0 | `0x0600` | `0x00000000` |
+| TCS0 status | `0x0d18` | `0x00000001` |
+| GMU RSCC control ACK | `0x24c20` | `0x00000000` |
+
+RSCC mapping:
+
+```text
+GMU physical base:       0x0506a000
+RSCC physical base:      0x0508d000
+GMU-relative offset:     0x00023000
+RSCC window size:        0x00002000
+```
+
+The sequencer reported itself as awake, and the sequence-busy register reported no active sequence.
+
+No RSCC request, RPMh command, PDC programming, or register write was performed by Stage 7.
+
+### Additional RPMh observation
+
+The Enchilada touchscreen driver independently completed three RPMh TCS0 requests during the same boot.
+
+The requests configured LDO28 voltage, mode, and enable state. All three commands completed successfully and TCS0 was reclaimed.
+
+This confirms that the board's RPMh TCS0 command path can complete real requests. It does not independently prove that the GPU's RSCC/PDC path is operational.
+
+### Boot outcome
+
+All seven GPU diagnostic stages completed successfully.
+
+XNU subsequently reached BSD initialization completion and attempted to execute `/sbin/launchd`. The eventual panic was caused by the missing executable in the test ramdisk.
+
+The panic occurred after Stage 7 and was not a GPU initialization failure.
+
+### Alpha 0.6 result
+
+**Milestone achieved: First successful Adreno 630 RSCC/RPMh register survey on the physical OnePlus 6.**
+
+CX activation, CX stability, GMU support
+
+
+## Adreno 630 GPU Bring-up: Alpha 0.9.9C
+
+**Last updated: December 1, 2026**
+
+### Current Status
+
+The OnePlus 6 (enchilada, Snapdragon 845, Adreno 630) has successfully executed GPU-rendered 2D graphics using the custom HakiOS XNU driver.
+
+The GPU is initialized, its firmware is running, the command processor executes submissions, and GPU-rendered images have been successfully presented on the physical AMOLED display.
+
+This is the first confirmed on-device 2D rendering milestone for the Enchilada Adreno 630 implementation.
+
+### Stage 17: GPU Execution
+
+Stage 17 established the working GPU execution environment.
+
+Verified components:
+
+- Snapdragon 845 GPU power-domain initialization.
+- GMU firmware startup.
+- HFI initialization and successful message acknowledgements.
+- Enchilada-specific ZAP firmware authentication and startup.
+- SQE firmware loading.
+- GPU command processor initialization.
+- Secure-mode exit.
+- Successful CP memory-write operation.
+- GPU memory mapping through SMMU SID0/CB0.
+
+The command processor successfully wrote and verified the sentinel value `0x600dc0de`.
+
+### Stage 18A: Display Reconnaissance
+
+Alpha 0.9.9A collected display information without modifying display hardware.
+
+Detected framebuffer configuration:
+
+| Property | Value |
+|---|---|
+| Physical resolution | 1080 × 2280 |
+| Framebuffer base | 0x9D400000 |
+| Row pitch | 4320 bytes |
+| Pixel depth | 32-bit |
+| Pixel format model | BGRA |
+
+The runtime device tree still identifies the Apple platform as D22AP, which is expected for the currently loaded Apple device tree.
+
+### Stage 18B: First GPU-Rendered Frame
+
+Alpha 0.9.9B successfully rendered a full-screen test image using the Adreno 630 2D blitter.
+
+The frame contained three horizontal color bands:
+
+- Orange.
+- White.
+- Blue.
+
+The GPU rendered into a mapped offscreen buffer. Pixel readback confirmed the expected colors, and the image was successfully presented using `MiniIOMobileFramebufferShow()`.
+
+The image was visibly displayed on the actual OnePlus 6 panel.
+
+A configurable display hold was also introduced through `adreno_18b_hold_frames`.
+
+### Stage 18C: 256-Color Test
+
+Alpha 0.9.9C successfully rendered a 256-color rainbow gradient and a 256-level grayscale gradient.
+
+Rendering configuration:
+
+- Physical output: 1080 × 2280.
+- GPU target stride: 4352 bytes.
+- Total blits: 513.
+- CP submission batches: 6.
+- Maximum batch size: 96 drawing operations.
+- GPU target IOVA: 0x02000000.
+
+The test includes:
+
+1. 256 distinct HSV rainbow hues.
+2. All 256 grayscale intensity levels.
+3. Black background and margins.
+4. GPU-buffer readback verification.
+
+**All 512 color samples passed verification.**
+
+The CP ring completed all six batches successfully. GPU readback confirmed the expected color values, and the resulting frame was presented on the physical display.
+
+The user confirmed that both gradients appeared visually correct, with clean transitions and no visible color-level failures.
+
+The image was held for 180 display refresh periods, approximately three seconds at 60 Hz.
+
+### Display and Framebuffer Notes
+
+The GPU currently renders into an offscreen buffer. The existing XNU framebuffer presentation path handles displaying the result.
+
+This does not yet constitute a complete DPU/DSI driver or direct GPU scanout implementation.
+
+A separate visual artifact has been observed while loader or kernel text is being drawn. Some portions of the display can temporarily appear corrupted during text updates, but the image returns to normal after text output stops.
+
+A few stray pixels have also appeared near the bottom edge. These issues are currently suspected to involve framebuffer or console handling and have not been independently diagnosed.
+
+### Current Limitations
+
+- No complete user-space GPU backend is enabled.
+- No working OpenGL ES or Metal acceleration path has been demonstrated.
+- Direct DPU scanout has not been implemented.
+- 3D rendering has not yet been attempted.
+- GPU integration with iOS remains a separate experimental development track.
+
+### Upcoming Development
+
+| Milestone | Objective |
+|---|---|
+| Stage 18D | Render a recognizable red Apple silhouette using 2D shapes |
+| Stage 18E | Render moving objects using successive GPU frames |
+| Stage 18F | More complex 2D scenes and compositions |
+| Stage 19 | Initial 3D rendering experiments |
+| Stage 18ZA | Separate experiment for exposing the GPU to iOS through an appropriate kernel interface |
+
+The planned 2D Apple test will use the OnePlus red color scheme.
+
+The iOS integration experiment will remain separate from the main GPU bring-up stages until the rendering foundation is sufficiently developed.
+
+### Achievement Summary
+
+The Enchilada Adreno 630 is no longer limited to register probing, firmware initialization, or command-processor validation.
+
+It has successfully rendered and displayed real graphics on physical hardware using a custom XNU-based driver.
+
+**Stage 18C is confirmed working on the OnePlus 6.**
+
+## Stage 18F: Integrated 2D GPU Showcase (Alpha 0.9.9F)
+
+**Status: SUCCESSFUL ON PHYSICAL ONEPLUS 6 (ENCHILADA)**
+
+Tested: December 1, 2026  
+GPU: Qualcomm Adreno 630  
+SoC: Snapdragon 845 (SDM845 v2.1)  
+Display: 1080 × 2280  
+GPU clock: 414 MHz, DCVS acknowledged successfully.
+
+### Implemented functionality
+
+Stage 18F combines the previously validated 2D rendering stages into one integrated GPU demonstration.
+
+The scene includes:
+
+- 256-step HSV colour ramp.
+- 256-level grayscale ramp.
+- Original red apple silhouette from Stage 18D.
+- Multiple circles and rings.
+- Triangles and diamond geometry.
+- 24 × 6 checkerboard.
+- Nested rectangles.
+- Crosshair.
+- Moving orange disc animation.
+
+### Hardware execution results
+
+- 3,035 static scene drawing operations.
+- 32 CP-ring batches.
+- Maximum batch size: 2,991 words.
+- CP ring capacity: 8,192 words.
+- 32 animation frames successfully rendered.
+- Pixel readback verification passed.
+- Native-resolution framebuffer presentation succeeded.
+- Existing GMU, HFI, ZAP, SMMU and CP initialization retained.
+
+The implementation uses the established Enchilada Adreno 630 solid-colour 2D blitter. No experimental 3D commands or new PM4 packet types were introduced.
+
+### Hardware test log
+
+```text
+Alpha 0.9.7: requested GPU clock 414 MHz, DCVS return=0
+
+Alpha 0.9.9F: scene preflight passed,
+draws=3035 batches=32 max_batch_words=2991 ring=8192 words
+
+Alpha 0.9.9F: composite scene verified,
+draws=3035 batches=32
+
+Alpha 0.9.9F: moving-disc frame 1/32,
+readback passed
+
+...
+
+Alpha 0.9.9F: moving-disc frame 32/32,
+readback passed
+
+Alpha 0.9.9F: all scene checks and 32 animation
+frames passed
+
+Alpha 0.9.9F: Stage 18F complete;
+no new PM4 packet types or 3D operations used
+```
+
+### Boot status
+
+The GPU diagnostic completed successfully. XNU subsequently reached `bsd_init: done`.
+
+The later boot failure was:
+
+```text
+Process 1 exec of /sbin/launchd failed, errno 2
+```
+
+This is the existing missing-userspace-launchd issue and is separate from GPU rendering.
+
+Some display artifacting remains during console and loader logging. Debug console arguments were still enabled during this test.
+
+### Limitations
+
+Stage 18F does not implement:
+
+- 3D rendering.
+- OpenGL or OpenGL ES.
+- A userspace GPU communication backend.
+- A complete IOKit GPU service.
+
+### Next milestone
+
+**Stage 19: Initial 3D GPU rendering.**
+
+The next development phase will investigate the Adreno 630 3D pipeline, beginning with basic geometry and progressively adding vertex processing, shaders, rasterization and depth testing.
+
+Stage 20 will focus on connecting iOS userspace to the GPU through a reusable kernel interface.
+

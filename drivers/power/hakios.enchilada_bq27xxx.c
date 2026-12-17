@@ -7,7 +7,8 @@
  *
  * The gauge data path is read-only. The sole command write is the
  * non-persistent DeviceType query. No unseal, data-memory writes, gauge
- * configuration, charger control, or charge-limit changes are performed.
+ * configuration writes are performed. PMI8998 charging is controlled separately
+ * through the board-matched SMB2 policy when enabled by the startup service.
  *
  * Board facts: I2C10 SE 0x00a88000, QUPv3 wrapper 1 / SE2 0x00ac0000,
  * GCC S2 source RCG 0x18278, S2 vote bit 24, SDA/SCL GPIO55/GPIO56
@@ -21,12 +22,15 @@
 #include <stdbool.h>
 
 #include <kern/clock.h>
+#include <kern/locks.h>
+#include <sys/hakios.enchilada_charger.h>
 #include <kern/startup.h>
 #include <kern/thread_call.h>
 #include <libkern/libkern.h>
 #include <mach/mach_types.h>
 #include <pexpert/pexpert.h>
 #include <sys/hakios.geni_i2c.h>
+#include <sys/hakios.input.h>
 #include <sys/sysctl.h>
 #include <sys/systm.h>
 
@@ -125,19 +129,6 @@ struct bq27xxx_sample {
     int battery_present;
 };
 
-/* ABI shared with drivers/power/hakios.battery.cpp. */
-struct hakios_battery_state {
-    uint32_t size;
-    int32_t percent_hundredths;
-    int32_t voltage_uv;
-    int32_t current_ua;
-    int32_t temperature_hundredths;
-    int32_t present, external, status;
-    int32_t charge_uah, full_uah, design_uah, cycles;
-    int32_t usb_type;
-    int32_t usb_voltage_uv, usb_current_ua;
-};
-
 extern void HakiosBatteryReport(const void *state, unsigned size);
 
 static vm_offset_t bq27xxx_gcc;
@@ -155,6 +146,13 @@ static int bq27xxx_voltage_mv_value = -1;
 static int bq27xxx_soc_percent_value = -1;
 static int bq27xxx_average_current_ma_value = -1;
 static int bq27xxx_temperature_millic_value = -1;
+
+int
+hakios_enchilada_battery_temperature(void)
+{
+    return bq27xxx_temperature_millic_value == -1 ? -273 :
+        bq27xxx_temperature_millic_value / 1000;
+}
 static int bq27xxx_internal_temperature_millic_value = -1;
 static int bq27xxx_remaining_mah_value = -1;
 static int bq27xxx_full_charge_mah_value = -1;
@@ -169,7 +167,263 @@ static int bq27xxx_last_error_value;
 static int bq27xxx_sample_count_value;
 static int bq27xxx_error_count_value;
 
+/* OnePlus 6 OOS11 DT: PMI8998 SMB2 is SPMI slave 2, CHGR 0x1000 and
+ * CHGR_MISC 0x1600. Linux qcom_smbx uses POWER_PATH_STATUS (0x160b) to
+ * report USB online, and BATTERY_CHARGER_STATUS_1 (0x1006) for charge state.
+ * Reading these leaves the firmware's charging limits and watchdog alone. */
+#define SMB2_ARB_CORE_PA             0x0c440000UL
+#define SMB2_ARB_CNFG_PA             0x0c40a000UL
+#define SMB2_ARB_OBSERVER_PA         0x0e600000UL
+#define SMB2_ARB_VERSION_5           0x50000000u
+#define SMB2_ARB_CHANNEL(n)          (0x900u + 4u * (n))
+#define SMB2_ARB_OWNER(n)            (0x700u + 4u * (n))
+#define SMB2_ARB_MAX_CHANNELS        512u
+#define SMB2_PPID_CHGR               0x210u
+#define SMB2_PPID_MISC               0x216u
+#define SMB2_REG_CHARGE_STATE         0x06u
+#define SMB2_REG_CHARGE_STATUS_2       0x07u
+#define SMB2_REG_CHARGE_ENABLE         0x42u
+#define SMB2_REG_CHARGE_CFG2           0x51u
+#define SMB2_REG_INPUT_LIMIT          0x07u
+#define SMB2_REG_POWER_PATH           0x0bu
+#define SMB2_PATH_USB_USED            (1u << 4)
+#define SMB2_PATH_VALID               (1u << 0)
+#define SMB2_OBS_COMMAND              0x00u
+#define SMB2_OBS_STATUS               0x08u
+#define SMB2_OBS_DATA                 0x18u
+#define SMB2_OBS_READ                 (1u << 27)
+#define SMB2_OBS_DONE                 (1u << 0)
+#define SMB2_OBS_ERROR                (0x0eu)
+
+static vm_offset_t smb2_core, smb2_cnfg, smb2_observer;
+static int smb2_chgr_channel = -1, smb2_misc_channel = -1, smb2_usb_channel = -1;
+static vm_offset_t smb2_write_channels[3];
+static int smb2_control, smb2_policy_state, smb2_requested_input_ma;
+/* Cached observations from existing policy reads; no additional hardware I/O.
+ * -2 = not attempted this tick, -1 = read failed, 0..255 = raw byte. */
+static int smb2_apsd_status_value = -2, smb2_apsd_result_value = -2;
+/* Diagnostic only: this observation must not select charging limits. */
+static int smb2_apsd_is_ocp_value = -1;
+static int smb2_write_errors, smb2_last_write_address, smb2_last_write_status;
+static bool smb2_managed, smb2_stopping;
+static LCK_GRP_DECLARE(smb2_lck_group, "enchilada-charger");
+static LCK_MTX_DECLARE(smb2_lck, &smb2_lck_group);
+static int smb2_power_path_value = -1, smb2_charge_state_value = -1;
+static int smb2_usb_online_value = -1, smb2_read_errors_value;
+static int smb2_charge_status_2_value = -1, smb2_charge_enable_value = -1;
+static int smb2_charge_cfg2_value = -1, smb2_input_limit_ma_value = -1;
+static int smb2_last_online = -1, smb2_last_status = -1;
+
 SYSCTL_DECL(_kern_hakios);
+
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_power_path, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_power_path_value, 0, "PMI8998 SMB2 POWER_PATH_STATUS, -1 if unreadable");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_charge_state, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_charge_state_value, 0, "PMI8998 SMB2 charge state, -1 if unreadable");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_usb_online, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_usb_online_value, 0, "1 if SMB2 reports a valid USB power path");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_read_errors, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_read_errors_value, 0, "failed read-only SMB2 SPMI transfers");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_charge_status_2, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_charge_status_2_value, 0, "PMI8998 charger status 2; bit 5 battery overvoltage");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_charge_enable, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_charge_enable_value, 0, "PMI8998 charge enable command raw byte; bit 0 is enable");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_charge_cfg2, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_charge_cfg2_value, 0, "PMI8998 charger configuration 2 raw byte");
+SYSCTL_INT(_kern_hakios, OID_AUTO, smb2_input_limit_ma, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &smb2_input_limit_ma_value, 0, "PMI8998 input current limit in mA, not measured battery current");
+
+static uint32_t
+smb2_mmio(vm_offset_t base, uint32_t offset)
+{
+    return *(volatile uint32_t *)(base + offset);
+}
+
+static void
+smb2_charger_init(void)
+{
+    uint32_t count;
+
+    smb2_core = ml_io_map(SMB2_ARB_CORE_PA, 0x1100);
+    smb2_cnfg = ml_io_map(SMB2_ARB_CNFG_PA, 0x1000);
+    smb2_observer = ml_io_map(SMB2_ARB_OBSERVER_PA, 0x10000);
+    if (!smb2_core || !smb2_cnfg || !smb2_observer ||
+        smb2_mmio(smb2_core, 0) != SMB2_ARB_VERSION_5) {
+        printf("smb2: PMIC arbiter is unavailable or not version 5; charger status disabled\n");
+        return;
+    }
+    count = smb2_mmio(smb2_core, 4) & 0x7ffu;
+    if (count == 0 || count > SMB2_ARB_MAX_CHANNELS)
+        count = SMB2_ARB_MAX_CHANNELS;
+    for (uint32_t n = 0; n < count; n++) {
+        uint32_t map = smb2_mmio(smb2_core, SMB2_ARB_CHANNEL(n));
+        uint32_t ppid = (map >> 8) & 0xfffu;
+        uint32_t owner = smb2_mmio(smb2_cnfg, SMB2_ARB_OWNER(n)) & 7u;
+        if (ppid == SMB2_PPID_CHGR && (smb2_chgr_channel < 0 || owner == 0))
+            smb2_chgr_channel = (int)n;
+        if (ppid == 0x213 && (smb2_usb_channel < 0 || owner == 0))
+            smb2_usb_channel = (int)n;
+        if (ppid == SMB2_PPID_MISC && (smb2_misc_channel < 0 || owner == 0))
+            smb2_misc_channel = (int)n;
+    }
+    int channels[3] = { smb2_chgr_channel, smb2_usb_channel, smb2_misc_channel };
+    for (unsigned i=0;i<3;i++) {
+        if (channels[i]>=0 && (smb2_mmio(smb2_cnfg,SMB2_ARB_OWNER(channels[i]))&7u)==0)
+            smb2_write_channels[i]=ml_io_map(0x0c600000UL+0x10000UL*(unsigned)channels[i],0x1000);
+    }
+    printf("smb2: channels CHGR=%d USB=%d MISC=%d, AP-owned writers %u/%u/%u\n",
+        smb2_chgr_channel,smb2_usb_channel,smb2_misc_channel,
+        smb2_write_channels[0]!=0,smb2_write_channels[1]!=0,smb2_write_channels[2]!=0);
+}
+
+static bool
+smb2_read(int channel, uint8_t reg, uint8_t *value)
+{
+    vm_offset_t observer;
+    uint64_t timeout;
+
+    if (channel < 0 || !smb2_observer) return false;
+    observer = smb2_observer + 0x80u * (unsigned)channel;
+    nanoseconds_to_absolutetime(2000u * NSEC_PER_USEC, &timeout);
+    for (unsigned attempt = 0; attempt < 3; attempt++) {
+        uint64_t start;
+        uint32_t status;
+
+        hakios_spmi_lock();
+        start = mach_absolute_time();
+        *(volatile uint32_t *)(observer + SMB2_OBS_COMMAND) =
+            SMB2_OBS_READ | (uint32_t)reg << 4;
+        do {
+            status = smb2_mmio(observer, SMB2_OBS_STATUS);
+        } while (!(status & SMB2_OBS_DONE) && mach_absolute_time() - start < timeout);
+        if ((status & (SMB2_OBS_DONE | SMB2_OBS_ERROR)) == SMB2_OBS_DONE)
+            *value = (uint8_t)smb2_mmio(observer, SMB2_OBS_DATA);
+        hakios_spmi_unlock();
+        if ((status & (SMB2_OBS_DONE | SMB2_OBS_ERROR)) == SMB2_OBS_DONE)
+            return true;
+        if (!(status & 0x08u)) break; /* only a dropped transfer is retried */
+    }
+    smb2_read_errors_value++;
+    return false;
+}
+
+/* Only these three board-matched peripherals can be accessed by the policy. */
+static int smb2_index(uint16_t address) {
+    switch(address>>8){case 0x10:return 0;case 0x13:return 1;case 0x16:return 2;default:return -1;}
+}
+static bool smb2_policy_read(void *ctx,uint16_t address,uint8_t *value) {
+    (void)ctx;int i=smb2_index(address);int channels[3]={smb2_chgr_channel,smb2_usb_channel,smb2_misc_channel};
+    bool ok = i>=0 && smb2_read(channels[i],(uint8_t)address,value);
+    if (address == 0x1307)
+        smb2_apsd_status_value = ok ? (int)*value : -1;
+    if (address == 0x1308)
+        smb2_apsd_result_value = ok ? (int)*value : -1;
+    return ok;
+}
+static bool smb2_policy_update(void *ctx,uint16_t address,uint8_t mask,uint8_t bits) {
+    uint8_t old,back;int i=smb2_index(address);uint64_t timeout,start;uint32_t status;
+    if(i<0||!smb2_write_channels[i]||!smb2_policy_read(ctx,address,&old))return false;
+    uint8_t value=(old&~mask)|(bits&mask);
+    if(value==old && address!=0x1643)return true;
+    vm_offset_t channel=smb2_write_channels[i];
+    nanoseconds_to_absolutetime(2000u*NSEC_PER_USEC,&timeout);
+    hakios_spmi_lock();
+    *(volatile uint32_t *)(channel+0x10)=value;
+    __builtin_arm_dsb(0xf);
+    *(volatile uint32_t *)(channel+0x00)=(uint32_t)(uint8_t)address<<4;
+    start=mach_absolute_time();
+    do{status=smb2_mmio(channel,0x08);}while(!(status&1)&&mach_absolute_time()-start<timeout);
+    hakios_spmi_unlock();
+    smb2_last_write_address=address;
+    smb2_last_write_status=(int)status;
+    if((status&0x0f)!=1){smb2_write_errors++;return false;}
+    /* Watchdog pet is self-clearing. Other controls must read back. */
+    bool ok=address==0x1643 || (smb2_policy_read(ctx,address,&back)&&(back&mask)==(value&mask));
+    if(!ok)smb2_write_errors++;
+    return ok;
+}
+static struct enchilada_smb2_io smb2_io={NULL,smb2_policy_read,smb2_policy_update};
+static void smb2_control_tick(int temperature_mc,int voltage_mv) {
+    lck_mtx_lock(&smb2_lck);
+    int before=smb2_policy_state;
+    smb2_apsd_status_value = -2;
+    smb2_apsd_result_value = -2;
+    if(smb2_stopping||!smb2_control){
+        bool disabled=!smb2_managed||smb2_policy_update(NULL,0x1042,1,0);
+        smb2_managed=!disabled;
+        smb2_policy_state=disabled?SMB2_POLICY_OFF:SMB2_POLICY_IO;
+        smb2_requested_input_ma=0;
+    }else{
+        smb2_managed=true;
+        smb2_policy_state=smb2_enchilada_apply(&smb2_io,temperature_mc,voltage_mv,&smb2_requested_input_ma);
+    }
+    /* Decode only a completed, unambiguous OCP observation. */
+    smb2_apsd_is_ocp_value = (smb2_apsd_status_value < 0 ||
+        !(smb2_apsd_status_value & 1) || smb2_apsd_result_value < 0) ? -1 :
+        (smb2_apsd_result_value == 0x02);
+    if(before!=smb2_policy_state)printf("smb2: policy=%d input=%d mA gauge=%d mV/%d mC; writes failed=%d last=%#x status=%#x (actual charge state is reported separately)\n",
+        smb2_policy_state,smb2_requested_input_ma,voltage_mv,temperature_mc,
+        smb2_write_errors,smb2_last_write_address,smb2_last_write_status);
+    lck_mtx_unlock(&smb2_lck);
+}
+void hakios_enchilada_charger_stop(void) {
+    lck_mtx_lock(&smb2_lck);smb2_stopping=true;
+    if(smb2_managed&&!smb2_policy_update(NULL,0x1042,1,0))
+        printf("smb2: charge disable before kernel return failed; hardware protection remains active\n");
+    lck_mtx_unlock(&smb2_lck);
+}
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_control,CTLFLAG_RW|CTLFLAG_LOCKED,&smb2_control,0,"Enable Enchilada SMB2 policy, zero disables");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_policy_state,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_policy_state,0,"Policy result; not proof of positive battery current");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_apsd_status,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_apsd_status_value,0,"Cached APSD status; -2 not sampled, -1 read failed");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_apsd_result,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_apsd_result_value,0,"Cached APSD result; -2 not sampled, -1 read failed");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_apsd_is_ocp,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_apsd_is_ocp_value,0,"Diagnostic OCP observation: -1 unavailable, 0 other, 1 OCP");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_requested_input_ma,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_requested_input_ma,0,"Requested USB input limit");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_write_errors,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_write_errors,0,"Failed charger writes or read-back verification");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_last_write_address,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_last_write_address,0,"Last charger write register");
+SYSCTL_INT(_kern_hakios,OID_AUTO,smb2_last_write_status,CTLFLAG_RD|CTLFLAG_LOCKED,&smb2_last_write_status,0,"Last SPMI write completion status");
+
+/* Return a status only when the charger's own registers answered. */
+static bool
+smb2_charger_status(int *external, int *status)
+{
+    uint8_t path, charge, aux;
+    int online, state;
+
+    if (!smb2_read(smb2_misc_channel, SMB2_REG_POWER_PATH, &path) ||
+        !smb2_read(smb2_chgr_channel, SMB2_REG_CHARGE_STATE, &charge))
+        return false;
+    online = (path & (SMB2_PATH_USB_USED | SMB2_PATH_VALID)) ==
+        (SMB2_PATH_USB_USED | SMB2_PATH_VALID);
+    state = charge & 7u;
+    *external = online;
+    *status = !online ? 2 : state <= 4 ? 1 : state <= 6 ? 4 : 3;
+    smb2_charge_status_2_value = smb2_read(smb2_chgr_channel,
+        SMB2_REG_CHARGE_STATUS_2, &aux) ? aux : -1;
+    if (smb2_charge_status_2_value >= 0 &&
+        (smb2_charge_status_2_value & (1u << 5)))
+        *status = 3; /* battery overvoltage: charger is not charging */
+    smb2_charge_enable_value = smb2_read(smb2_chgr_channel,
+        SMB2_REG_CHARGE_ENABLE, &aux) ? aux : -1;
+    smb2_charge_cfg2_value = smb2_read(smb2_chgr_channel,
+        SMB2_REG_CHARGE_CFG2, &aux) ? aux : -1;
+    smb2_input_limit_ma_value = smb2_read(smb2_misc_channel,
+        SMB2_REG_INPUT_LIMIT, &aux) ? (int)aux * 25 : -1;
+    smb2_power_path_value = path;
+    smb2_charge_state_value = state;
+    smb2_usb_online_value = online;
+    if (online != smb2_last_online || *status != smb2_last_status) {
+        printf("smb2: USB online=%d charging status=%d (path=%02x state=%u status2=%02x enable=%02x cfg2=%02x icl=%d mA)\n",
+            online, *status, path, state,
+            smb2_charge_status_2_value < 0 ? 0xffu : (unsigned)smb2_charge_status_2_value,
+            smb2_charge_enable_value < 0 ? 0xffu : (unsigned)smb2_charge_enable_value,
+            smb2_charge_cfg2_value < 0 ? 0xffu : (unsigned)smb2_charge_cfg2_value,
+            smb2_input_limit_ma_value);
+        smb2_last_online = online;
+        smb2_last_status = *status;
+    }
+    return true;
+}
+
 SYSCTL_INT(_kern_hakios, OID_AUTO, bq27xxx_device_type, CTLFLAG_RD | CTLFLAG_LOCKED,
     &bq27xxx_device_type_value, 0, "TI fuel-gauge DeviceType: 0x0421 bq27411 or 0x0541 bq27541");
 SYSCTL_INT(_kern_hakios, OID_AUTO, bq27xxx_detected, CTLFLAG_RD | CTLFLAG_LOCKED,
@@ -584,9 +838,15 @@ bq27xxx_publish(const struct bq27xxx_sample *sample)
         state.temperature_hundredths = sample->temperature_millic == -1 ? -27300 :
             sample->temperature_millic / 10;
         state.present = sample->battery_present;
-        /* Charger presence is not exposed by this gauge's CHG bit, so do not invent it. */
+        /* The gauge's CHG bit is not cable presence. Ask the PMI8998 SMB2. */
         state.external = 0;
         state.status = (sample->flags & BQ27XXX_FLAG_FC) ? 4 : 2;
+        (void)smb2_charger_status(&state.external, &state.status);
+        /* An active charger state is not proof of net battery charging.
+         * Preserve cable presence and full/fault status; report net discharge
+         * as not charging. This is IOKit reporting only, after policy runs. */
+        if (state.external && state.status == 1 && sample->average_current_ma < 0)
+            state.status = 3;
         state.charge_uah = (int32_t)sample->remaining_mah * 1000;
         state.full_uah = (int32_t)sample->full_mah * 1000;
         state.design_uah = sample->design_mah == 0xffffu ? 0 :
@@ -618,18 +878,30 @@ bq27xxx_tick(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
 
     rc = bq27xxx_read_sample(&sample);
     if (rc == 0) {
+        smb2_control_tick(sample.temperature_millic,sample.voltage_mv);
         bq27xxx_publish(&sample);
+        /* Print enough early readings to separate a stationary rounded SOC
+         * from a real capacity drop. These are measurements, not charge
+         * policy or charger register writes. */
         if (bq27xxx_sample_count_value == 1 ||
+            (bq27xxx_sample_count_value <= 36 &&
+             (bq27xxx_sample_count_value % 6) == 0) ||
             (bq27xxx_sample_count_value % 12) == 0) {
             printf("bq27xxx: %s SOC=%d%% V=%u mV I=%d mA T=%d mC RM=%u/%u mAh "
-                "flags=%04x samples=%d errors=%d\n",
+                "flags=%04x usb_online=%d charge_state=%d path=%02x icl=%d mA enable=%02x status2=%02x samples=%d errors=%d\n",
                 bq27xxx_device_type_value == BQ27411_DEVICE_TYPE ? "bq27411" : "bq27541",
                 bq27xxx_soc_percent_value, sample.voltage_mv,
                 sample.average_current_ma, sample.temperature_millic,
                 sample.remaining_mah, sample.full_mah, sample.flags,
+                smb2_usb_online_value, smb2_charge_state_value,
+                smb2_power_path_value < 0 ? 0xffu : (unsigned)smb2_power_path_value,
+                smb2_input_limit_ma_value,
+                smb2_charge_enable_value < 0 ? 0xffu : (unsigned)smb2_charge_enable_value,
+                smb2_charge_status_2_value < 0 ? 0xffu : (unsigned)smb2_charge_status_2_value,
                 bq27xxx_sample_count_value, bq27xxx_error_count_value);
         }
     } else {
+        smb2_control_tick(-1,0); /* no valid temperature: disable managed charging */
         bq27xxx_last_error_value = rc;
         bq27xxx_error_count_value++;
         if (bq27xxx_error_count_value == 1 ||
@@ -665,6 +937,8 @@ bq27xxx_init(void)
     if (!bq27xxx_start_controller()) {
         return;
     }
+
+    smb2_charger_init();
 
     bq27xxx_call = thread_call_allocate(bq27xxx_tick, NULL);
     if (!bq27xxx_call) {

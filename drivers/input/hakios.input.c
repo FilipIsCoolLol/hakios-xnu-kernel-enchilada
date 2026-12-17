@@ -277,6 +277,8 @@ hakios_input_init(void)
 {
 	int major = cdevsw_add(-1, &touch_cdevsw);
 
+	/* Probe the panel before the GPU's lengthy bring-up can delay its startup evidence. */
+	hakios_dsibl_init();
 	if (major < 0 || devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-touch") == NULL) {
 		printf("hakios-touch: cannot create the device\n");
 	}

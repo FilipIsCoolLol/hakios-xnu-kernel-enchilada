@@ -215,10 +215,12 @@ for app in /var/jb/Applications/*.app; do
 	(
 		for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
 			for path in "$app" ${real:+"$real"}; do
-				case "$(/var/jb/usr/bin/uicache -p "$path" 2>&1)" in
-				*Error*) ;;
-				*) echo "prep.sh: ${app##*/} registered from $path (try $try)"; exit 0 ;;
-				esac
+				if result=$(/var/jb/usr/bin/uicache -p "$path" 2>&1); then
+					case "$result" in
+					*Error*|*error*) ;;
+					*) echo "prep.sh: ${app##*/} registered from $path (try $try)"; exit 0 ;;
+					esac
+				fi
 			done
 			sleep 5
 		done

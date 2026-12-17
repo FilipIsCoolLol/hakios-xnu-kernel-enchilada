@@ -15,6 +15,7 @@
 #include <libkern/libkern.h>
 #include <sys/systm.h>
 #include <sys/random.h>
+#include <sys/sysctl.h>
 #include <skywalk/os_skywalk_private.h>
 
 extern void hakios_bt_say(const char *format, ...) __printflike(1, 2);
@@ -26,10 +27,18 @@ void hakios_btsk_deliver(const uint8_t *bytes, unsigned length);
 static LCK_GRP_DECLARE(btsk_lck_grp, "hakios-btsk");
 static LCK_MTX_DECLARE(btsk_lock, &btsk_lck_grp);
 
-#define BTSK_RXQ        16384u
+#define BTSK_RXQ        65536u
+#define BTSK_FRAMES     256u
+#define BTSK_FRAME_MAX  4096u
 static uint8_t btsk_rxq[BTSK_RXQ];
 static unsigned btsk_rxq_head, btsk_rxq_count;
+static uint16_t btsk_frame_lengths[BTSK_FRAMES];
+static unsigned btsk_frame_head, btsk_frame_count;
 static uint32_t btsk_rx_dropped;
+
+SYSCTL_DECL(_kern_hakios);
+SYSCTL_UINT(_kern_hakios, OID_AUTO, bt_skywalk_rx_dropped_bytes, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &btsk_rx_dropped, 0, "whole HCI frames dropped before the iOS Skywalk receive ring, in bytes");
 
 static nexus_controller_t btsk_ncd;
 static uuid_t btsk_dom_uuid, btsk_prov_uuid, btsk_nx_uuid;
@@ -58,10 +67,12 @@ btsk_pre_connect(__unused kern_nexus_provider_t nxprov, proc_t p, kern_nexus_t n
 {
 	errno_t error = kern_nexus_get_pbufpool(nexus, &btsk_tx_pp, &btsk_rx_pp);
 
-	*ch_ctx = channel;
 	SAY("btsk: the channel: pre_connect by pid %d, port %u: packet pools %p %p (%d)\n", proc_pid(p), port, btsk_tx_pp,
 	    btsk_rx_pp, error);
-	return 0;
+	if (error == 0) {
+		*ch_ctx = channel;
+	}
+	return error;
 }
 
 static errno_t
@@ -136,15 +147,28 @@ btsk_sync_tx(__unused kern_nexus_provider_t nxprov, __unused kern_nexus_t nexus,
 		kern_packet_t ph = kern_channel_slot_get_packet(ring, slot);
 
 		if (ph != 0) {
-			kern_buflet_t buf = kern_packet_get_next_buflet(ph, NULL);
+			uint8_t bytes[BTSK_FRAME_MAX];
+			unsigned n = 0;
+			bool whole = true;
 
-			if (buf != NULL) {
+			for (kern_buflet_t buf = kern_packet_get_next_buflet(ph, NULL); buf != NULL;
+			    buf = kern_packet_get_next_buflet(ph, buf)) {
 				uint8_t *base = kern_buflet_get_data_address(buf);
-				uint16_t length = kern_buflet_get_data_length(buf), offset = kern_buflet_get_data_offset(buf);
+				unsigned length = kern_buflet_get_data_length(buf);
+				unsigned offset = kern_buflet_get_data_offset(buf);
+				unsigned limit = kern_buflet_get_data_limit(buf);
 
-				if (base != NULL && length > 0) {
-					hakios_bthci_from_host(base + offset, length);
+				if (base == NULL || offset > limit || length > limit - offset || length > sizeof(bytes) - n) {
+					whole = false;
+					break;
 				}
+				memcpy(bytes + n, base + offset, length);
+				n += length;
+			}
+			if (whole && n > 0) {
+				hakios_bthci_from_host(bytes, n);
+			} else {
+				SAY("btsk: TX slot could not be copied as one H4 packet (%u bytes copied)\n", n);
 			}
 			(void)kern_channel_slot_detach_packet(ring, slot, ph);
 			if (btsk_tx_pp != NULL) {
@@ -170,11 +194,11 @@ btsk_sync_rx(__unused kern_nexus_provider_t nxprov, __unused kern_nexus_t nexus,
 	(void)kern_channel_reclaim(ring);
 	slot = kern_channel_get_next_slot(ring, NULL, NULL);
 	lck_mtx_lock(&btsk_lock);
-	while (slot != NULL && btsk_rxq_count > 0 && btsk_rx_pp != NULL) {
+	while (slot != NULL && btsk_frame_count > 0 && btsk_rx_pp != NULL) {
 		kern_packet_t ph = 0;
 		kern_buflet_t buf;
 		uint8_t *base;
-		unsigned room, n = btsk_rxq_count;
+		unsigned room, n = btsk_frame_lengths[btsk_frame_head];
 
 		if (kern_pbufpool_alloc_nosleep(btsk_rx_pp, 1, &ph) != 0 || ph == 0) {
 			SAY("btsk: the channel: no packet for an RX slot\n");
@@ -188,13 +212,19 @@ btsk_sync_rx(__unused kern_nexus_provider_t nxprov, __unused kern_nexus_t nexus,
 			break;
 		}
 		if (n > room) {
-			n = room;
+			/* A truncated H4 packet would corrupt the transport stream. */
+			btsk_rx_dropped += n;
+			btsk_rxq_head = (btsk_rxq_head + n) % BTSK_RXQ;
+			btsk_rxq_count -= n;
+			btsk_frame_head = (btsk_frame_head + 1) % BTSK_FRAMES;
+			btsk_frame_count--;
+			kern_pbufpool_free(btsk_rx_pp, ph);
+			SAY("btsk: RX frame of %u bytes exceeds slot room %u; dropped whole frame\n", n, room);
+			continue;
 		}
 		for (unsigned i = 0; i < n; i++) {
 			base[i] = btsk_rxq[(btsk_rxq_head + i) % BTSK_RXQ];
 		}
-		btsk_rxq_head = (btsk_rxq_head + n) % BTSK_RXQ;
-		btsk_rxq_count -= n;
 		(void)kern_buflet_set_data_offset(buf, 0);
 		(void)kern_buflet_set_data_length(buf, (uint16_t)n);
 		(void)kern_packet_finalize(ph);
@@ -202,6 +232,10 @@ btsk_sync_rx(__unused kern_nexus_provider_t nxprov, __unused kern_nexus_t nexus,
 			kern_pbufpool_free(btsk_rx_pp, ph);
 			break;
 		}
+		btsk_rxq_head = (btsk_rxq_head + n) % BTSK_RXQ;
+		btsk_rxq_count -= n;
+		btsk_frame_head = (btsk_frame_head + 1) % BTSK_FRAMES;
+		btsk_frame_count--;
 		last = slot;
 		slot = kern_channel_get_next_slot(ring, slot, NULL);
 	}
@@ -223,7 +257,8 @@ hakios_btsk_deliver(const uint8_t *bytes, unsigned length)
 		lck_mtx_unlock(&btsk_lock);
 		return;
 	}
-	if (length > BTSK_RXQ - btsk_rxq_count) {
+	if (length == 0 || length > BTSK_FRAME_MAX || length > BTSK_RXQ - btsk_rxq_count ||
+	    btsk_frame_count == BTSK_FRAMES) {
 		btsk_rx_dropped += length;              /* a whole packet or nothing: half of one would lose the stream's framing */
 		lck_mtx_unlock(&btsk_lock);
 		return;
@@ -232,6 +267,8 @@ hakios_btsk_deliver(const uint8_t *bytes, unsigned length)
 		btsk_rxq[(btsk_rxq_head + btsk_rxq_count) % BTSK_RXQ] = bytes[i];
 		btsk_rxq_count++;
 	}
+	btsk_frame_lengths[(btsk_frame_head + btsk_frame_count) % BTSK_FRAMES] = (uint16_t)length;
+	btsk_frame_count++;
 	ring = btsk_rxring;
 	lck_mtx_unlock(&btsk_lock);
 	if (ring != NULL) {
@@ -303,7 +340,7 @@ hakios_btsk_init(void)
 	(void)kern_nexus_attr_set(nxa, NEXUS_ATTR_RX_RINGS, 1);
 	(void)kern_nexus_attr_set(nxa, NEXUS_ATTR_TX_SLOTS, 64);
 	(void)kern_nexus_attr_set(nxa, NEXUS_ATTR_RX_SLOTS, 64);
-	(void)kern_nexus_attr_set(nxa, NEXUS_ATTR_SLOT_BUF_SIZE, 2048);
+	(void)kern_nexus_attr_set(nxa, NEXUS_ATTR_SLOT_BUF_SIZE, BTSK_FRAME_MAX);
 	error = kern_nexus_controller_register_provider(btsk_ncd, btsk_dom_uuid, (const uint8_t *)"com.apple.nexus.hakios_bt", &prov_init,
 	    sizeof(prov_init), nxa, &btsk_prov_uuid);
 	kern_nexus_attr_destroy(nxa);

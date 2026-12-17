@@ -77,7 +77,8 @@ static uint64_t rec_frames, rec_frames_max;
 /* the stretch of writing in progress */
 static uint64_t stretch_first, stretch_last;    /* mach_absolute_time() of its first and its latest write */
 static uint64_t stretch_frames, stretch_latest; /* frames written, and how many of them by the latest write */
-static uint64_t stretch_sound, stretch_lost;    /* frames in writes that were not silence; frames the sink did not take */
+static uint64_t stretch_sound, stretch_lost, stretch_unrouted;
+                                                /* sound frames; frames refused by a sink; frames with no sink */
 static uint32_t stretch_peak;                   /* the largest sample, as an absolute value */
 static thread_call_t report_call;
 static bool report_armed;
@@ -85,7 +86,7 @@ static bool report_armed;
 static void
 audio_report(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
 {
-	uint64_t frames, latest, sound, lost, deadline, since = 0, lasted = 0;
+	uint64_t frames, latest, sound, lost, unrouted, deadline, since = 0, lasted = 0;
 	uint32_t loudest;
 
 	lck_mtx_lock(&audio_lock);
@@ -102,8 +103,9 @@ audio_report(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
 	latest = stretch_latest;
 	sound = stretch_sound;
 	lost = stretch_lost;
+	unrouted = stretch_unrouted;
 	loudest = stretch_peak;
-	stretch_frames = stretch_sound = stretch_lost = 0;
+	stretch_frames = stretch_sound = stretch_lost = stretch_unrouted = 0;
 	stretch_peak = 0;
 	report_armed = false;
 	lck_mtx_unlock(&audio_lock);
@@ -118,6 +120,9 @@ audio_report(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
 	    sound % HAKIOS_AUDIO_RATE * 100 / HAKIOS_AUDIO_RATE, loudest * 100 / 32768);
 	if (lost) {
 		printf(", %llu ms lost (the sink was full)", lost * 1000 / HAKIOS_AUDIO_RATE);
+	}
+	if (unrouted) {
+		printf(", %llu ms had no playback sink", unrouted * 1000 / HAKIOS_AUDIO_RATE);
 	}
 	printf("\n");
 }
@@ -188,6 +193,8 @@ audio_play(const int16_t *frames, uint32_t count)
 	if (audio_sink != NULL) {
 		taken = audio_sink(frames, count);
 		stretch_lost += count - taken;
+	} else {
+		stretch_unrouted += count;
 	}
 	stretch_last = mach_absolute_time();
 	if (stretch_frames == 0) {
@@ -347,6 +354,7 @@ void
 hakios_audio_init(void)
 {
 	int major = cdevsw_add(-1, &audio_cdevsw);
+	bool no_sink;
 
 	if (major < 0 || devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-audio") == NULL) {
 		printf("hakios-audio: cannot create the device\n");
@@ -356,6 +364,12 @@ hakios_audio_init(void)
 	audio_recording_init();
 	hakios_virtio_sound_init();
 	hakios_speaker_init();
+	lck_mtx_lock(&audio_lock);
+	no_sink = audio_sink == NULL;
+	lck_mtx_unlock(&audio_lock);
+	if (no_sink) {
+		printf("hakios-audio: no playback sink registered yet\n");
+	}
 	hakios_haptic_init();
 	hakios_torch_init();
 	hakios_camera_init();

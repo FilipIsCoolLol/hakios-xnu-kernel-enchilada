@@ -19,3 +19,8 @@ driver A630
 	requires GPUSERVICE
 	default n
 	help    OnePlus 6 SDM845 Adreno 630; alpha selectors retained, beta B1-B7 add sysmem 3D probes and opt-in HakiosGPU
+
+driver DSIBL
+	file    bsd/dev/hakios.dsibl.c
+	default n
+	help    OnePlus 6 AMOLED panel brightness via DSI DCS 0x51; dsibl=1 reads only, dsibl=2 permits writes

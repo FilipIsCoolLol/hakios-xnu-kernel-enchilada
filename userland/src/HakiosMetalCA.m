@@ -106,6 +106,7 @@
 #include <unistd.h>
 
 #include "hakios-metal/hakios_metal.h"
+#include "metal_process_selection.h"
 
 /* --- printing ----------------------------------------------------------------------------------------------- */
 
@@ -2000,8 +2001,14 @@ ca_prof_main(__unused void *argument)
 			mach_msg_type_number_t count = THREAD_EXTENDED_INFO_COUNT;
 			arm_thread_state64_t state;
 			mach_msg_type_number_t state_count = ARM_THREAD_STATE64_COUNT;
-			uint64_t stack[CA_PROF_DEPTH] = { 0 }, hash = 0;
+			uint64_t stack[CA_PROF_DEPTH] = { 0 }, hash = 0, top = 0;
 
+			/* libpthread may take a lock owned by the sampled thread. Resolve its stack
+			 * while it can still run; never call libpthread with that thread suspended. */
+			if (threads[t] != self) {
+				pthread_t pt = pthread_from_mach_thread_np(threads[t]);
+				if (pt != NULL) top = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(pt);
+			}
 			if (threads[t] == self || thread_info(threads[t], THREAD_EXTENDED_INFO, (thread_info_t)&ext, &count) != KERN_SUCCESS ||
 			    thread_suspend(threads[t]) != KERN_SUCCESS) {
 				mach_port_deallocate(mach_task_self(), threads[t]);
@@ -2009,12 +2016,10 @@ ca_prof_main(__unused void *argument)
 			}
 			kern_return_t got = thread_get_state(threads[t], ARM_THREAD_STATE64, (thread_state_t)&state, &state_count);
 			if (got == KERN_SUCCESS) {
-				uint64_t sp = arm_thread_state64_get_sp(state), fp = arm_thread_state64_get_fp(state), top = 0;
-				pthread_t pt = pthread_from_mach_thread_np(threads[t]);
+				uint64_t sp = arm_thread_state64_get_sp(state), fp = arm_thread_state64_get_fp(state);
 
 				/* the frame chain is followed only within the thread's own stack (another thread's frame pointer
 				 * read blindly faulted the window server: SIGSEGV, logs/155201-run.log) */
-				if (pt != NULL) top = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(pt);
 				stack[0] = arm_thread_state64_get_pc(state);
 				stack[1] = arm_thread_state64_get_lr(state);
 				for (unsigned d = 2; d < CA_PROF_DEPTH && top != 0 && fp >= sp && fp + 16 <= top && (fp & 15) == 0; d++) {
@@ -2028,13 +2033,17 @@ ca_prof_main(__unused void *argument)
 			thread_resume(threads[t]);
 			mach_port_deallocate(mach_task_self(), threads[t]);
 			if (got != KERN_SUCCESS) continue;
+			/* Hash the same bounded name stored in the table: long names and unnamed
+			 * threads otherwise never matched their own earlier sample. */
+			char thread_name[sizeof(ca_prof_table[0].name)];
+			strlcpy(thread_name, ext.pth_name[0] ? ext.pth_name : "(unnamed)", sizeof(thread_name));
 			for (unsigned d = 0; d < CA_PROF_DEPTH; d++) hash = (hash ^ stack[d]) * 0x9e3779b97f4a7c15ull;
-			for (size_t c = 0; ext.pth_name[c] != 0; c++) hash = (hash ^ (uint8_t)ext.pth_name[c]) * 0x100000001b3ull;
+			for (size_t c = 0; thread_name[c] != 0; c++) hash = (hash ^ (uint8_t)thread_name[c]) * 0x100000001b3ull;
 			for (unsigned i = (unsigned)(hash >> 32) % CA_PROF_SLOTS, probes = 0; probes < CA_PROF_SLOTS; i = (i + 1) % CA_PROF_SLOTS, probes++) {
 				if (ca_prof_table[i].count == 0 || (memcmp(ca_prof_table[i].stack, stack, sizeof(stack)) == 0 &&
-				    strncmp(ca_prof_table[i].name, ext.pth_name, sizeof(ca_prof_table[i].name)) == 0)) {
+				    strcmp(ca_prof_table[i].name, thread_name) == 0)) {
 					memcpy(ca_prof_table[i].stack, stack, sizeof(stack));
-					strlcpy(ca_prof_table[i].name, ext.pth_name[0] ? ext.pth_name : "(unnamed)", sizeof(ca_prof_table[i].name));
+					strlcpy(ca_prof_table[i].name, thread_name, sizeof(ca_prof_table[i].name));
 					ca_prof_table[i].count++;
 					break;
 				}
@@ -2097,10 +2106,12 @@ extern id native_bridge_metal_open(const char *loader, const char *cache, uint64
 				   void (*missing)(const char *, const char *)) __attribute__((weak_import));
 extern uint64_t native_bridge_metal_first_problem(char *out, size_t size) __attribute__((weak_import));
 extern size_t native_bridge_metal_status(char *out, size_t size) __attribute__((weak_import));
+extern size_t native_bridge_metal_telemetry(char *out, size_t size) __attribute__((weak_import));
 extern size_t native_bridge_metal_formats(char *out, size_t size) __attribute__((weak_import));
 extern const void *(*native_bridge_metal_variant_hook)(const char *, const char *, const char *, int, size_t *) __attribute__((weak_import));
 static const void *hm_m2v_variant(const char *name, const char *label, const char *pipeline, int vertex, size_t *length);
 
+static char hm_m2v_cache_dir[1024]; /* selected writable cache, shared by runtime and diagnostics */
 static char hm_m2v_last_stderr[400];   /* the last line of Turnip's or the runtime's that said error, refused or warning */
 
 static void
@@ -2124,21 +2135,25 @@ hm_boot_arg_set(const char *what)
 	 * through SiriUICore, mediaserverd, ...) finds pipeline libraries made for Apple's GPUs with no default.metallib
 	 * beside them and aborts, while without a device it takes the road it takes today. Boot-arg metal_all=1: all. */
 	{
-		static int all = -1;
 		char args[1024] = "";
 		size_t size = sizeof(args) - 1;
 		const char *name = getprogname();
-
-		if (all < 0) {
-			all = sysctlbyname("kern.bootargs", args, &size, NULL, 0) == 0 && strstr(args, "metal_all=1") != NULL;
-		}
-		if (!all && (name == NULL || strcmp(name, "backboardd") != 0)) {
-			HM_ONCE("%s is not shown the device: the window server alone is (metal_all=1: every process)\n", name ? name : "?");
-			return nil;     /* (not released: before -init, _MTLDevice's -dealloc reads what -init never set) */
+		if (sysctlbyname("kern.bootargs", args, &size, NULL, 0) != 0)
+			args[0] = 0;
+		else
+			args[size < sizeof(args) ? size : sizeof(args) - 1] = 0;
+		if (!hakios_metal_process_allowed(args, name)) {
+			HM_ONCE("%s is not selected for Metal (metal_procs=NAME or metal_all=1)\n", name ? name : "?");
+			return nil;
 		}
 	}
+
 	/* (hakios) metal_m2v=1: the device is UniXNU's Metal on Vulkan instead (AdrenoMetal's frontend over metal2vulkan
 	 * over Turnip, tools/mk-m2v.sh; linked in by userland/build.sh M2V=1): its own objects, from the device down */
+	if (hm_boot_arg_set("metal_m2v=1") && native_bridge_metal_open == NULL) {
+		hm_print("metal2vulkan was requested, but the bridge is not linked; device unavailable\n");
+		return nil;
+	}
 	if (native_bridge_metal_open != NULL && hm_boot_arg_set("metal_m2v=1")) {
 		/* boot-arg tu_debug=FLAGS[,FLAGS]: Turnip's TU_DEBUG in the window server (sysmem, gmem, forcebin, ...) */
 		{
@@ -2198,9 +2213,16 @@ hm_boot_arg_set(const char *what)
 		if (&native_bridge_metal_variant_hook != NULL) {
 			native_bridge_metal_variant_hook = hm_m2v_variant;
 		}
-		mkdir("/private/var/db/m2v", 0700);
-		id device = native_bridge_metal_open("/redwood/lib/libvulkan_freedreno.dylib",
-		    access("/private/var/db/m2v", W_OK) == 0 ? "/private/var/db/m2v" : "/private/var/tmp/m2v", 0, hm_m2v_missing);
+		/* backboardd is mobile and cannot create /var/db/m2v. Its home cache
+		 * can persist on HFS+ var boots instead of falling back to temporary storage. */
+		NSString *cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/com.hakios.metal2vulkan"];
+		BOOL ready = cache.length != 0 && [[NSFileManager defaultManager] createDirectoryAtPath:cache
+		    withIntermediateDirectories:YES attributes:@{ NSFilePosixPermissions: @0700 } error:NULL];
+		const char *cache_path = ready && access(cache.fileSystemRepresentation, W_OK | X_OK) == 0 ?
+		    cache.fileSystemRepresentation : "/private/var/tmp/m2v";
+		strlcpy(hm_m2v_cache_dir, cache_path, sizeof(hm_m2v_cache_dir));
+		hm_print("metal2vulkan: shader cache %s\n", hm_m2v_cache_dir);
+		id device = native_bridge_metal_open("/redwood/lib/libvulkan_freedreno.dylib", hm_m2v_cache_dir, 0, hm_m2v_missing);
 		if (device != nil) {
 			hm_print("device: %s (metal2vulkan over Turnip, class %s)\n", [[device name] UTF8String],
 				 object_getClassName(device));
@@ -2231,6 +2253,15 @@ hm_boot_arg_set(const char *what)
 					native_bridge_metal_status(status, sizeof(status));
 					native_bridge_metal_formats(formats, sizeof(formats));
 					hm_print("metal2vulkan: %s | %s\n", status, formats);
+					if (native_bridge_metal_telemetry != NULL && hm_boot_arg_set("m2v_perf=1")) {
+						char details[8192] = "";
+						native_bridge_metal_telemetry(details, sizeof(details));
+						details[sizeof(details) - 1] = 0;
+						char *save = NULL;
+						for (char *line = strtok_r(details, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
+							hm_print("m2v-perf: %s\n", line);
+					}
+
 					if (hm_m2v_last_stderr[0] != 0) {
 						hm_print("metal2vulkan: last stderr: %s", hm_m2v_last_stderr);
 					}
@@ -2270,10 +2301,10 @@ hm_boot_arg_set(const char *what)
 					{
 						static long read_to;
 						static int told;
-						FILE *log = fopen("/private/var/db/m2v/shadow.log", "r");
+						char path[sizeof(hm_m2v_cache_dir) + 32];
+						snprintf(path, sizeof(path), "%s/shadow.log", hm_m2v_cache_dir);
+						FILE *log = fopen(path, "r");
 						char line[600];
-
-						if (log == NULL) log = fopen("/private/var/tmp/m2v/shadow.log", "r");
 						if (log != NULL) {
 							fseek(log, read_to, SEEK_SET);
 							while (told < 40 && fgets(line, sizeof(line), log) != NULL) {
@@ -2286,6 +2317,7 @@ hm_boot_arg_set(const char *what)
 					}
 				}
 			});
+			ca_prof_start();
 			return [device retain];  /* (self not released: before -init, _MTLDevice's -dealloc reads what -init never set) */
 		}
 		char problem[256] = "";
@@ -8744,4 +8776,12 @@ HM_REFUSES_OUT_LOUD
 	[super endEncoding];   /* MUST: the base class retains the command buffer and this is what releases it */
 }
 
+@end
+
+/* The migrated XNU 12377 framebuffer advertises ArcturusDevice while this
+ * iOS 16 Metal-to-Vulkan bundle implements HakiosMetalDevice. Inherit the
+ * existing implementation so Metal can instantiate the advertised class. */
+@interface ArcturusDevice : HakiosMetalDevice
+@end
+@implementation ArcturusDevice
 @end

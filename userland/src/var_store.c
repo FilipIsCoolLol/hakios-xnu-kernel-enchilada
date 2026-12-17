@@ -114,6 +114,20 @@ struct entry {
 #define VAR_SAVE_DONE   3
 
 /* Is NAME=VALUE among the kernel's arguments? (as init.c reads them) */
+/* Any HFS data boot owns the region the old raw-slot store would overwrite. */
+static int
+has_hfs_data(void)
+{
+ char args[2048]; size_t len = sizeof(args) - 1;
+ if (sysctlbyname("kern.bootargs", args, &len, NULL, 0) != 0) return 0;
+ args[len < sizeof(args) ? len : sizeof(args)-1] = 0;
+ for (char *p = args; *p; p++)
+  if ((p == args || p[-1] == ' ') && (strncmp(p, "var_hfs=", 8) == 0 ||
+      (strncmp(p, "var_mode=ufs", 12) == 0 && (p[12] == 0 || p[12] == ' ')) ||
+      (strncmp(p, "enchilada_ufs_boot=1", 20) == 0 && (p[20] == 0 || p[20] == ' ')))) return 1;
+ return 0;
+}
+
 static int
 boot_arg_is(const char *name, const char *value)
 {
@@ -1361,6 +1375,16 @@ main(int argc, char **argv, char **envp)
 	int ok;
 
 	(void)envp;
+    /* The raw archive slots overlap the live HFS+ data region. Never use both. */
+    { char target[256]; struct stat marker;
+      if (readlink("/private/var/jb", target, sizeof(target)) > 0 &&
+          stat("/private/var/run/hakios-procursus.ready", &marker) == 0) {
+          printf("var_store: disabled: HFS+ Procursus persistence is active\n"); return 0;
+      }
+      if (has_hfs_data()) {
+          printf("var_store: disabled: existing persistent HFS+ owns the data region\n"); return 0;
+      }
+    }
 	crc_init();
 	if (strcmp(what, "stamp") == 0) {
 		return stamp(argc > 2 ? argv[2] : "/private/var/hakios-stamp") ? 0 : 1;

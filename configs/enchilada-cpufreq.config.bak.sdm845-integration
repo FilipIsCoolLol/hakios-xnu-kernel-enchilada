@@ -1,0 +1,2 @@
+# Read-only Qualcomm SDM845 CPUFREQ-HW v1 monitor for OnePlus 6 (enchilada).
+CONFIG_HAKIOS_CPUFREQ=y

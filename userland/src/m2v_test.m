@@ -19,6 +19,7 @@
 
 id native_bridge_metal_open(const char *loader, const char *cache, uint64_t registryID, void (*missing)(const char *, const char *));
 size_t native_bridge_metal_status(char *out, size_t size);
+size_t native_bridge_metal_telemetry(char *out, size_t size);
 uint64_t native_bridge_metal_first_problem(char *out, size_t size);
 
 #define TURNIP "/redwood/lib/libvulkan_freedreno.dylib"
@@ -76,6 +77,12 @@ status(int failed)
 	printf("m2v_test: status %s\n", line);
 	if (native_bridge_metal_first_problem(problem, sizeof problem))
 		printf("m2v_test: first problem: %s\n", problem);
+	if (getenv("M2V_TEST_TELEMETRY") != NULL) {
+		char details[8192] = "";
+		native_bridge_metal_telemetry(details, sizeof(details));
+		details[sizeof(details) - 1] = 0;
+		printf("m2v_test: telemetry\n%s", details);
+	}
 	printf("m2v_test: %s\n", failed ? "FAIL" : "PASS");
 	return failed;
 }
@@ -97,7 +104,12 @@ main(void)
 
 	@autoreleasepool {
 		double t0 = now_ms();
-		id<MTLDevice> device = native_bridge_metal_open(TURNIP, CACHE, 0, missing);
+		/* A separate driver lets a test qualify changes while the compositor keeps
+		 * its resident driver. It never replaces a running process's library. */
+		const char *driver = getenv("M2V_TEST_DRIVER");
+		if (driver == NULL || driver[0] == 0) driver = TURNIP;
+		printf("m2v_test: driver %s\n", driver);
+		id<MTLDevice> device = native_bridge_metal_open(driver, CACHE, 0, missing);
 		if (device == nil) {
 			printf("m2v_test: no device\n");
 			return status(1);

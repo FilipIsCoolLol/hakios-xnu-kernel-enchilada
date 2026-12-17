@@ -1,0 +1,4 @@
+# End-to-end check of the main-binary code-signing fix (not for a shipped image):
+# the same fcntl dump, then the app whose dyld refused Common.framework.
+/redwood/bin/sigcheck
+/private/var/containers/Bundle/Application/1EC71D8B-A17B-4736-A26B-637F99EB295B/Client.app/Client

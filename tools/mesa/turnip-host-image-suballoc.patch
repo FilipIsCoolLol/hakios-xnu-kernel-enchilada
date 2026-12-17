@@ -1,0 +1,21 @@
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -1006,8 +1006,16 @@
+       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
+          VkMemoryDedicatedRequirements *req =
+             (VkMemoryDedicatedRequirements *) ext;
+-         req->requiresDedicatedAllocation =
+-            image->vk.external_handle_types != 0;
++         VkExternalMemoryHandleTypeFlags dedicated_handles = image->vk.external_handle_types;
++#if defined(__APPLE__) && defined(TU_HAS_MSM)
++         /* Host-pointer imports are wired ranges, and the external-image query
++          * advertises IMPORTABLE without DEDICATED_ONLY for them. A linear
++          * image may alias a checked subrange of such an import; requiring a
++          * dedicated allocation here contradicts that query and forces Metal
++          * to shadow/copy every IOSurface. FD/AHB imports retain their rule. */
++         dedicated_handles &= ~VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
++#endif
++         req->requiresDedicatedAllocation = dedicated_handles != 0;
+          req->prefersDedicatedAllocation = req->requiresDedicatedAllocation;
+          break;
+       }

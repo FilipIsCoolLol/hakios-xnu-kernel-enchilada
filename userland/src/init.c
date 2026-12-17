@@ -39,6 +39,7 @@ in_image(const char *path)
 
 /* the root is the Darwin volume: its /sbin/launchd is Apple's, there is no launchd.darwin */
 static int flash_root_mode;
+static int procursus_failed;
 
 static void check(int ok, const char *what);
 
@@ -87,6 +88,13 @@ boot_arg(const char *name)
 			p++;
 		}
 	}
+	for (char *p = args; *p; p++) {
+		if ((p == args || p[-1] == ' ') && strncmp(p, "enchilada_ufs_boot=1", 20) == 0 &&
+		    (p[20] == 0 || p[20] == ' ')) {
+			if (strcmp(name, "root_apfs") == 0) return "ufs_darwin";
+			if (strcmp(name, "var_hfs") == 0) return "ufs_darwin_data";
+		}
+	}
 	return NULL;
 }
 
@@ -112,6 +120,18 @@ synthetic_dir(const char *path)
 		printf("  synthetic directory %s: %s\n", path, strerror(errno));
 	}
 	return ok;
+}
+
+/* A mount point on the read-only Darwin root, reusing an existing directory when present. */
+static int
+mount_dir(const char *path)
+{
+	struct stat st;
+
+	if (stat(path, &st) == 0) {
+		return (st.st_mode & S_IFMT) == S_IFDIR;
+	}
+	return synthetic_dir(path);
 }
 
 /*
@@ -199,9 +219,25 @@ flash_root(const char *dev)
 	    bind_dir(in_image("/xpc"), "/flash/System/Library/xpc"), "our launchd jobs, not Darwin's");
 	check(bind_dir(in_image("/hal"), "/flash/System/Library/Audio/Plug-Ins/HAL"),
 	    "our audio device, not Apple's plug-ins");
+	/* HAKIOS_NATIVE_UFS_METAL_MOUNT_V1: expose only our bundle on the read-only UFS root. */
+	if (stat(in_image("/lib/HakiosMetal.bundle"), &fw_st) == 0 &&
+	    (fw_st.st_mode & S_IFMT) == S_IFDIR) {
+	    int metal_mounted = mount_dir("/flash/System/Library/Extensions") &&
+	        mount_dir("/flash/System/Library/Extensions/HakiosMetal.bundle") &&
+	        bind_dir(in_image("/lib/HakiosMetal.bundle"),
+	            "/flash/System/Library/Extensions/HakiosMetal.bundle");
+	    /* Optional: failure must not make an otherwise working GL boot fail. */
+	    printf("  our Metal plugin on the Darwin root: %s\n",
+	        metal_mounted ? "mounted" : "not mounted (continuing)");
+	}
 	if (stat("/fw", &fw_st) == 0) {
 		/* the audio DSP's firmware and the speakers' configuration, from the RAM image as in a RAM boot */
 		check(synthetic_dir("/flash/fw") && bind_dir("/fw", "/flash/fw"), "the firmware on /fw (adsp=1, sound=N)");
+	}
+	if (stat("/usr/local/redwood", &fw_st) == 0) {
+		check(mount_dir("/flash/usr/local") && mount_dir("/flash/usr/local/redwood") &&
+		    bind_dir("/usr/local/redwood", "/flash/usr/local/redwood"),
+		    "the graphics and other large support libraries on /usr/local/redwood");
 	}
 	if (stat("/jb-bin", &fw_st) == 0) {
 		/*
@@ -831,9 +867,8 @@ read_whole(const char *path, char *buf, size_t size)
 static int var_kept;            /* /private/var is the volume on the flash: what is in it stays */
 
 static int
-mount_data_volume(void)
+mount_data_volume(const char *name)
 {
-	const char *name = boot_arg("var_hfs");
 	static char dev[64];
 	/* struct hfs_mount_args (bsd/hfs/hfs_mount.h) */
 	struct {
@@ -901,6 +936,19 @@ empty_tree(const char *path, int depth)
 	close(fd);
 }
 
+/* Run the native snapshot tool before any userspace services are started. */
+static int
+procursus_action(const char *action)
+{
+ char executable[256]; int status = 0;
+ strcpy(executable, in_image("/bin/procursus_store"));
+ char *argv[] = { executable, (char *)action, NULL };
+ pid_t pid = fork();
+ if (pid == 0) { execve(executable, argv, environ); _exit(127); }
+ if (pid < 0 || wait4(pid, &status, 0, NULL) != pid || !WIFEXITED(status)) return 1;
+ return WEXITSTATUS(status);
+}
+
 static void
 mount_writable(void)
 {
@@ -912,7 +960,44 @@ mount_writable(void)
 	struct stat st;
 
 	printf("\n-- writable filesystem --\n");
-	var_kept = mount_data_volume();
+	{
+		/*
+		 * var_mode=ufs|ram: the storage mode switch of the boot line (UFS_VAR_PROGRESS.md).
+		 * ufs: /private/var on the flash's data volume, kept between boots (the default device
+		 * is the one the kernel gives it); ram: a memory filesystem, the data volume left as it
+		 * is -- even if var_hfs= is there too, since a boot that says ram must not write it.
+		 * Not ufs or ram: said, and ram is used (the safe one, and the default).
+		 */
+		char mode[16] = "";
+		const char *given = boot_arg("var_mode"), *data;
+
+		if (given != NULL) {
+			size_t n = strlen(given);
+
+			memcpy(mode, given, n < sizeof(mode) - 1 ? n : sizeof(mode) - 1);
+			mode[n < sizeof(mode) - 1 ? n : sizeof(mode) - 1] = 0;
+		}
+		data = boot_arg("var_hfs");
+		if (mode[0] != 0 && strcmp(mode, "ram") == 0) {
+			if (data != NULL) {
+				printf("  var_mode=ram: %s is not mounted; the data volume is left as it is\n", data);
+			}
+			data = NULL;
+		} else if (mode[0] != 0 && strcmp(mode, "ufs") == 0) {
+			if (data == NULL) {
+				data = "ufs_darwin_data";
+			}
+		} else if (mode[0] != 0) {
+			printf("  var_mode=%s is neither ufs nor ram: a memory filesystem, as without it\n", mode);
+			data = NULL;
+		}
+		printf("  var_mode: %s\n", data != NULL ? "ufs, the flash's data volume" : "ram, a memory filesystem");
+		var_kept = mount_data_volume(data);
+		if (flash_root_mode && data != NULL && !var_kept) {
+			printf("procursus: persistent HFS+ unavailable; refusing to replace saved data with a fresh RAM bootstrap\n");
+			procursus_failed = 1; return;
+		}
+	}
 	if (var_kept) {
 		static const char *const own[] = { "/private/var/tmp", "/private/var/run", "/private/var/vm" };
 
@@ -998,24 +1083,29 @@ mount_writable(void)
 		 * application from there, and from /private/var not at all -- everything a package put in
 		 * /var/jb/Applications was "Unable to register", with nothing on the files even looked at.
 		 */
-		/* the prefix is grafted anew at every boot: on the kept volume, last boot's goes first */
-		if (var_kept && lstat(to, &st) == 0) {
-			if ((st.st_mode & S_IFMT) == S_IFDIR) {
-				empty_tree(to, 0);
-				rmdir(to);
-			} else {
-				unlink(to);
-			}
-		}
-		if (strcmp(jb, "/private/preboot/jb") == 0 && stat("/private/preboot/jb-rw", &st) == 0) {
-			if (mount("ramfs", "/private/preboot/jb-rw", 0, NULL) == 0 &&
-			    symlink("/private/preboot/jb-rw/procursus", "/private/var/jb") == 0) {
-				to = "/private/preboot/jb-rw/procursus";
-			} else {
-				printf("  the prefix on /private/preboot/jb-rw: %s\n", strerror(errno));
-			}
-		}
-		grafted = graft_tree(jb, to, 1, &dirs, &entries);
+        int restored = 0;
+        if (var_kept && lstat(to, &st) == 0) {
+            if ((st.st_mode & S_IFMT) != S_IFLNK) {
+                printf("procursus: refusing to delete a legacy real /var/jb directory\n");
+                procursus_failed = 1; return;
+            }
+            if (unlink(to) != 0) { procursus_failed = 1; return; }
+        }
+        if (strcmp(jb, "/private/preboot/jb") == 0) {
+            to = "/private/preboot/jb-rw/procursus";
+            if (mount("ramfs", "/private/preboot/jb-rw", 0, NULL) != 0 ||
+                symlink(to, "/private/var/jb") != 0) {
+                printf("procursus: cannot establish preboot mount and prefix link: %s\n", strerror(errno));
+                procursus_failed = 1; return;
+            }
+            if (var_kept) {
+                int result = procursus_action("restore");
+                if (result == 0) restored = 1;
+                else if (result != 2) { procursus_failed = 1; return; }
+            }
+        }
+        grafted = restored ? 1 : graft_tree(jb, to, 1, &dirs, &entries);
+        printf("procursus: %s prefix at %s\n", restored ? "restored saved" : "populated original", to);
 
 		/*
 		 * All of it belongs to root, as it does on a phone, but for the user's corner of it: an
@@ -1066,6 +1156,8 @@ mount_writable(void)
 		}
 		printf("  /var/jb from %s, in %s: %d directories, %d files and links%s\n", jb, to, dirs, entries,
 		    users ? ", users resolvable" : "");
+        if (var_kept && flash_root_mode && (!grafted || !users || procursus_action("prepare") != 0))
+            procursus_failed = 1;
 		check(grafted, "graft the package manager's prefix onto the data volume");
 	}
 }
@@ -1088,6 +1180,10 @@ restore_var(void)
 	int status = 0;
 	pid_t pid;
 
+    if (var_kept) {
+        if (wanted != NULL) printf("init: var_store ignored: persistent HFS+ is already mounted\n");
+        return;
+    }
 	if (wanted == NULL || strcmp(wanted, "1") != 0) {
 		return;
 	}
@@ -1330,6 +1426,7 @@ run_command(char *line)
 		if (flash_root_mode && strcmp(argv[1], "/sbin/launchd.darwin") == 0 && stat("/sbin/launchd.darwin", &st) != 0) {
 			argv[1] = "/sbin/launchd";      /* the root is Darwin's own volume: its launchd is that */
 		}
+		printf("init: handing process 1 to %s\n", argv[1]);
 		execve(argv[1], argv + 1, envp);
 		printf("%s: %s\n", argv[1], strerror(errno));
 		return;
@@ -1547,6 +1644,10 @@ main(int argc, char **argv, char **envp)
 
 	show_system();
 	mount_writable();
+    if (procursus_failed) {
+        printf("init: Procursus restore/initialization failed; userspace services will not start\n");
+        reboot(RB_HALT); return 1;
+    }
 	restore_var();
 	test_files();
 	test_writable();

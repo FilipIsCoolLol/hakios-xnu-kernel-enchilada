@@ -407,6 +407,7 @@ a630_alpha09_gmu_smmu_setup(void)
 	uint32_t cb1_sctlr, cb1_tcr, cb1_tcr2, cb1_mair0, cb1_mair1;
 	uint32_t cb0_snapshot[10];
 	uint32_t cb0_ttbr0_lo, cb0_ttbr0_hi;
+	uint64_t cb0_ttbr0_pa;
 	uint32_t expected_s2cr1;
 	uint64_t ttbr0;
 	bool context_touched = false;
@@ -465,6 +466,9 @@ a630_alpha09_gmu_smmu_setup(void)
 	cb0_mair1 = a630_a09_cb_read(cb0_base, A630_A09_CB_MAIR1);
 	cb0_ttbr0_lo = a630_a09_cb_read(cb0_base, A630_A09_CB_TTBR0);
 	cb0_ttbr0_hi = a630_a09_cb_read(cb0_base, A630_A09_CB_TTBR0 + 4u);
+	cb0_ttbr0_pa = ((uint64_t)cb0_ttbr0_hi << 32) | cb0_ttbr0_lo;
+	a630_note("a630: Alpha 0.9: CB0 TTBR0 physical address=%#llx (36-bit limit=%#llx)\n",
+	    (unsigned long long)cb0_ttbr0_pa, (unsigned long long)A630_A09_PA_MASK);
 
         printf("a630: Alpha 0.9: CB0 extra registers: "
             "MAIR1=%#x TTBR1_HI=%#x TTBR1_LO=%#x FSR=%#x TLBSTATUS=%#x\n",
@@ -476,8 +480,8 @@ a630_alpha09_gmu_smmu_setup(void)
 
 	if (cb0_sctlr != 0x00c01127u || cb0_tcr != A630_A09_TCR_EXPECTED ||
 	    cb0_tcr2 != A630_A09_TCR2_EXPECTED || cb0_mair0 != 0xf404ff44u ||
-	    cb0_mair1 != 0 || cb0_ttbr0_lo == 0 ||
-	    (cb0_ttbr0_lo & (A630_A09_SMMU_PAGE_SIZE - 1u)) != 0 || cb0_ttbr0_hi != 0 ||
+	    cb0_mair1 != 0 || cb0_ttbr0_pa == 0 ||
+	    (cb0_ttbr0_pa & ~A630_A09_PA_MASK) != 0 ||
 	    a630_a09_cb_read(cb0_base, A630_A09_CB_TTBR1) != 0 ||
 	    a630_a09_cb_read(cb0_base, A630_A09_CB_TTBR1 + 4u) != 0 ||
 	    (a630_a09_cb_read(cb0_base, A630_A09_CB_FSR) & ~0x00000600u) != 0 ||

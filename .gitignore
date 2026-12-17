@@ -57,6 +57,7 @@ __pycache__/
 
 /userland/*
 !/userland/build.sh
+!/userland/sshd_config
 !/userland/*.py
 !/userland/rc.*
 !/userland/com.hakios.*.plist
@@ -127,3 +128,14 @@ __pycache__/
 
 # Extract locally from your own OnePlus 6
 /devices/enchilada/prebuilt/device-tree.dtb
+
+# Device-matched proprietary radio firmware pulled from a local phone.
+/fw-modem/
+/fw-wifi/
+
+# Procursus persistence helper and its public libarchive API headers.
+!/userland/procursus-bootstrap.sh
+!/userland/include/
+!/userland/include/libarchive/
+!/userland/include/libarchive/*.h
+!/userland/include/libarchive/README.md

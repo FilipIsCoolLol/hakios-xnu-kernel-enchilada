@@ -10,6 +10,14 @@ TREE=${1:-${XNU_SRC:-$HERE/../xnu-src/xnu-8796.121.2}}
 [ -d "$TREE" ] || { echo "sync-drivers: no kernel tree at $TREE (xnu/apply.sh makes it)" >&2; exit 1; }
 [ -f "$HERE/../drivers/map" ] || { echo "sync-drivers: no drivers/map" >&2; exit 1; }
 copied=0
+# Boot-argument parser overlay implements native Enchilada aliases.
+src="$HERE/files/pexpert/gen/bootargs.c"
+dst="$TREE/pexpert/gen/bootargs.c"
+if [ -f "$src" ] && ! cmp -s "$src" "$dst"; then
+	cp -p "$src" "$dst"
+	echo "sync-drivers: native Enchilada boot-argument parser -> pexpert/gen/bootargs.c"
+	copied=$((copied + 1))
+fi
 while read -r sub tree _; do
 	case "$sub" in ''|'#'*) continue ;; esac
 	src="$HERE/../drivers/$sub/$(basename "$tree")"

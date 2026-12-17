@@ -8,6 +8,7 @@
  * there is one GPU and one connection to it in a process.
  */
 #include <errno.h>
+#include <stdio.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <sys/time.h>
@@ -190,6 +191,9 @@ hakios_drm_surface(int fd, struct hakios_drm_surface *surface)
 	surface->handle = HAKIOS_GPU_DESCRIBE;
 	error = call(HAKIOS_GPU_SURFACE, surface, sizeof(*surface));
 	if (error != 0) {
+		static unsigned reported;
+		if (__atomic_fetch_add(&reported, 1, __ATOMIC_RELAXED) < 32)
+			fprintf(stderr, "HakiosDRM: surface describe rejected: id=%u errno=%d\n", surface->surface, error);
 		errno = error;
 		return -1;
 	}
@@ -626,6 +630,17 @@ hakios_drm_host_surface_at(const void *base, uint64_t size)
 		}
 	}
 	pthread_mutex_unlock(&host_surfaces_lock);
+	if (surface != 0) {
+		struct hakios_drm_surface desc = { .surface = surface };
+		int rc = hakios_drm_surface(-1, &desc);
+		if (rc != 0 || desc.size < size) {
+			static unsigned reported;
+			if (__atomic_fetch_add(&reported, 1, __ATOMIC_RELAXED) < 32)
+				fprintf(stderr, "HakiosDRM: surface %u cannot cover %llu bytes; trying validated userptr\n",
+				    surface, (unsigned long long)size);
+			surface = 0;
+		}
+	}
 	return surface;
 }
 
@@ -637,6 +652,9 @@ hakios_drm_user_memory(int fd, const void *address, uint64_t size, uint32_t *han
 
 	(void)fd;
 	if (error != 0) {
+		static unsigned reported;
+		if (__atomic_fetch_add(&reported, 1, __ATOMIC_RELAXED) < 32)
+			fprintf(stderr, "HakiosDRM: userptr rejected: bytes=%llu errno=%d\n", (unsigned long long)size, error);
 		errno = error;
 		return -1;
 	}

@@ -1,0 +1,5 @@
+# TEMPORARY diagnostic for UFS_VAR_PROGRESS.md (not for a shipped image):
+# after the system has settled: which filesystem /private/var is, the line
+# kept there from earlier boots, and one more line appended and flushed.
+/redwood/bin/net_test wait 20
+/redwood/bin/var_test

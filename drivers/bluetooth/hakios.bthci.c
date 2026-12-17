@@ -58,7 +58,7 @@ bool hakios_bthci_start(const char *name, int (*send)(const uint8_t *, unsigned)
 
 SYSCTL_DECL(_kern_hakios);
 
-#define BTHCI_TXQ               8192u           /* what bluetoothd has written and the controller has not been given yet */
+#define BTHCI_TXQ               65536u          /* bounded queue for ACL bursts from bluetoothd */
 #define BTHCI_FRAME             4096u           /* one packet from the controller */
 #define BTHCI_ANSWER_MS         2000u           /* a command of the probe is given this long */
 
@@ -126,6 +126,30 @@ static struct {
 } chip;
 
 static uint32_t said_max = 96;
+static int acl_from_ios, acl_from_chip, sco_from_ios, sco_from_chip;
+static int iso_from_ios, iso_from_chip, connection_events, l2cap_requests;
+static int att_from_ios, att_from_chip;
+
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_acl_from_ios, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &acl_from_ios, 0, "HCI ACL packets sent by iOS");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_acl_from_chip, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &acl_from_chip, 0, "HCI ACL packets received from WCN3990");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_sco_from_ios, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &sco_from_ios, 0, "HCI SCO packets sent by iOS");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_sco_from_chip, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &sco_from_chip, 0, "HCI SCO packets received from WCN3990");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_iso_from_ios, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &iso_from_ios, 0, "HCI ISO packets sent by iOS");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_iso_from_chip, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &iso_from_chip, 0, "HCI ISO packets received from WCN3990");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_connection_events, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &connection_events, 0, "HCI connection, authentication and disconnection events");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_l2cap_requests, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &l2cap_requests, 0, "L2CAP connection requests observed on the HCI transport");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_att_from_ios, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &att_from_ios, 0, "LE ATT packets sent by iOS, including possible HID-over-GATT traffic");
+SYSCTL_INT(_kern_hakios, OID_AUTO, bt_att_from_chip, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &att_from_chip, 0, "LE ATT packets received from WCN3990");
 
 /* ---- H4 ---- */
 
@@ -197,6 +221,47 @@ dump(const char *direction, const uint8_t *bytes, unsigned length, uint32_t *cou
 	static uint32_t adverts, said_scans;
 	char text[3 * 32 + 1];
 	unsigned n = length < 32 ? length : 32;
+	bool outbound = direction[0] == 'o';
+
+	if (length > 0 && (bytes[0] == 2 || bytes[0] == 3 || bytes[0] == 5)) {
+		int *count = bytes[0] == 2 ? (outbound ? &acl_from_ios : &acl_from_chip) :
+		    bytes[0] == 3 ? (outbound ? &sco_from_ios : &sco_from_chip) :
+		    (outbound ? &iso_from_ios : &iso_from_chip);
+		(*count)++;
+		if ((*count & (*count - 1)) == 0) {
+			say("%s %s packets: %d (latest %u bytes)\n", direction,
+			    bytes[0] == 2 ? "ACL" : bytes[0] == 3 ? "SCO" : "ISO", *count, length);
+		}
+	}
+	if (length >= 9 && bytes[0] == 2 && ((bytes[2] >> 4) & 3) != 1 &&
+	    bytes[7] == 4 && bytes[8] == 0) {
+		int *count = outbound ? &att_from_ios : &att_from_chip;
+		(*count)++;
+		if ((*count & (*count - 1)) == 0) {
+			say("%s ATT packets: %d (latest %u bytes)\n", direction, *count, length);
+		}
+	}
+	/* L2CAP signaling Connection Request: the PSM identifies HID, AVDTP and AVCTP. */
+	if (length >= 15 && bytes[0] == 2 && ((bytes[2] >> 4) & 3) != 1 &&
+	    bytes[7] == 1 && bytes[8] == 0 && bytes[9] == 2) {
+		unsigned psm = bytes[13] | ((unsigned)bytes[14] << 8);
+		l2cap_requests++;
+		say("%s L2CAP connection request PSM %#x (%s), id %u\n", direction, psm,
+		    psm == 0x11 ? "HID control" : psm == 0x13 ? "HID interrupt" :
+		    psm == 0x19 ? "AVDTP audio" : psm == 0x17 ? "AVCTP remote" :
+		    psm == 0x01 ? "SDP" : psm == 0x03 ? "RFCOMM" : "other", bytes[10]);
+	}
+	if (!outbound && length >= 6 && bytes[0] == 4 &&
+	    (bytes[1] == 3 || bytes[1] == 5 || bytes[1] == 6 ||
+	    (bytes[1] == 0x3e && length >= 7 && (bytes[3] == 1 || bytes[3] == 0x0a)))) {
+		connection_events++;
+		say("HCI %s event %#x%s status %#x handle %#x\n", bytes[1] == 0x3e ? "LE" : "BR/EDR", bytes[1],
+		    bytes[1] == 0x3e ? (bytes[3] == 1 ? " connection" : " enhanced connection") :
+		    bytes[1] == 3 ? " connection" : bytes[1] == 5 ? " disconnect" : " authentication",
+		    bytes[1] == 0x3e ? bytes[4] : bytes[3],
+		    bytes[1] == 0x3e ? (bytes[5] | (unsigned)bytes[6] << 8) :
+		    (bytes[4] | (unsigned)bytes[5] << 8));
+	}
 
 	/* (the 6T, runs 89-93: the LE advertising reports of everything around, many a second, used up bt_said before a
 	 * connection; scanning commands too. So the reports are only counted, said at the 1st, 2nd, 4th, 8th ... one, and
@@ -277,6 +342,11 @@ vendor_answer(const uint8_t *command, unsigned length, uint8_t *answer)
 	const uint8_t sub = length >= 5 ? command[4] : 0;
 	const bool antenna = lo == 0xe2 && hi == 0xfc && (sub == 0x15 || sub == 0x36);
 	const bool cal = lo == 0x1b && hi == 0xfd;
+	/* Broadcom's Olympic read-profiling-statistics command is not implemented
+	 * by the Qualcomm controller. Its iOS callback requires four 16-bit values
+	 * on success; acknowledging it with no data makes bluetoothd abort. Report
+	 * Unknown HCI Command instead of inventing controller statistics. */
+	const bool profiling = lo == 0xe2 && hi == 0xfc && length >= 5 && sub == 0x0d;
 	const unsigned extra = cal ? 64 : antenna ? 16 : (lo == 0x48 && hi == 0xfd) ? 1 : 0;
 
 	answer[0] = 0x04;
@@ -285,7 +355,7 @@ vendor_answer(const uint8_t *command, unsigned length, uint8_t *answer)
 	answer[3] = 0x01;
 	answer[4] = lo;
 	answer[5] = hi;
-	answer[6] = 0x00;
+	answer[6] = profiling ? 0x01 : 0x00;
 	for (unsigned i = 0; i < extra; i++) {
 		answer[7 + i] = 0x00;
 	}
@@ -295,9 +365,13 @@ vendor_answer(const uint8_t *command, unsigned length, uint8_t *answer)
 	/* (Broadcom's Olympic LE Set Scan Enable, 0xfe29, and LE Set Scan Parameters MultiCore, 0xfe37, come later than the
 	 * first 60: said apart, the first 40, since a scan that goes as them is one the controller never makes) */
 	static uint32_t said_olympic;
+	static uint32_t said_profiling;
 	const bool olympic = hi == 0xfe && (lo == 0x29 || lo == 0x37);
 
-	if (olympic ? said_olympic++ < 40 : said_vsc++ < 60) {
+	if (profiling && said_profiling++ < 10) {
+		say("vendor profiling command fce2/0d is unsupported; returning HCI unknown command\n");
+	}
+	if (!profiling && (olympic ? said_olympic++ < 40 : said_vsc++ < 60)) {
 		say("vendor command %02x%02x (%u bytes%s%02x) answered here as done, %u bytes of data\n", hi, lo, length,
 		    length >= 5 ? ", first parameter " : "", length >= 5 ? sub : 0, extra);
 	}
@@ -416,13 +490,26 @@ static errno_t
 ctl_send(__unused kern_ctl_ref ref, __unused u_int32_t unit, __unused void *unitinfo, mbuf_t m, __unused int flags)
 {
 	errno_t error = 0;
+	size_t total = 0;
 
-	lck_mtx_lock(&txq_lock);
 	for (mbuf_t part = m; part != NULL; part = mbuf_next(part)) {
-		if (!queue_locked(mbuf_data(part), mbuf_len(part))) {
+		if (mbuf_len(part) > BTHCI_TXQ - total) {
 			error = ENOBUFS;
 			break;
 		}
+		total += mbuf_len(part);
+	}
+
+	lck_mtx_lock(&txq_lock);
+	if (error == 0 && total > BTHCI_TXQ - txq_count) {
+		error = ENOBUFS;
+	}
+	if (error == 0) {
+		for (mbuf_t part = m; part != NULL; part = mbuf_next(part)) {
+			(void)queue_locked(mbuf_data(part), mbuf_len(part));
+		}
+	} else {
+		txq_dropped += (uint32_t)total;
 	}
 	lck_mtx_unlock(&txq_lock);
 	mbuf_freem(m);
@@ -650,6 +737,7 @@ bridge(void)
 
 	for (;;) {
 		int length;
+		unsigned sent = 0;
 
 		for (;;) {
 			unsigned n, have;
@@ -684,10 +772,17 @@ bridge(void)
 
 				dump("in ", answer, a, &said_in);
 				hakios_btsk_deliver(answer, a);
+				if (++sent == 16) {
+					break;
+				}
 				continue;
 			}
 			if ((error = chip.send(packet, n)) != 0 && errors++ < 8) {
 				say("send of %u bytes failed (%d)\n", n, error);
+			}
+			/* Give connection events and ACL replies a turn during sustained TX. */
+			if (++sent == 16) {
+				break;
 			}
 		}
 		{

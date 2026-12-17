@@ -39,6 +39,7 @@ struct hakios_touch {
 /* For drivers; not from interrupt context. */
 void hakios_touch_post(uint32_t type, uint32_t finger, uint32_t x, uint32_t y);
 void hakios_input_init(void);
+void hakios_dsibl_init(void);         /* dsibl=1 probes DSI, dsibl=2 enables panel brightness */
 void hakios_virtio_input_init(void);   /* boot-arg virtio_input=1: QEMU's virtio pointer and keyboard */
 void hakios_goodix_init(void);         /* boot-arg touchscreen=1: the phone's Goodix or FocalTech touch screen */
 void hakios_buttons_init(void);        /* boot-arg buttons=1: the phone's power and volume keys */
@@ -53,6 +54,8 @@ int hakios_battery_temperature(void);  /* the battery's temperature in C, -273 w
 /* one transfer at a time through the PMIC arbiter for this system (drivers/input/hakios.buttons.c) */
 void hakios_spmi_lock(void);
 void hakios_spmi_unlock(void);
+/* Optional register reads through the PMIC arbiter once a device driver has registered one. */
+extern int (*volatile hakios_pmic_reader)(uint16_t id, uint8_t reg, uint8_t *bytes, uint32_t count);
 /*
  * How the battery is, as the audio DSP's battery manager says (drivers/audio/hakios.adsp.c, with adsp=1):
  * handed to drivers/power/hakios.battery.c, which keeps it for the sysctls kern.hakios.battery_* and
@@ -82,6 +85,12 @@ void hakios_adreno_minute(void);       /* once a minute: a line about how warm t
 void hakios_wifi_init(void);           /* boot-arg wifi=1: the phone's Wi-Fi; wifi_step=N: the first N steps of it */
 void hakios_adsp_init(void);           /* boot-arg adsp=1: the phone's audio DSP started and linked; adsp_step=N: the first N steps */
 void hakios_mpss_init(void);           /* boot-arg modem=1: the phone's modem started and linked; modem_step=N: the first N steps */
+/* SDM845 modem services shared with the WCN3990 radio. */
+const uint8_t *hakios_mpss_root_file(const char *name, uint64_t *size);
+int hakios_mpss_assign(uint64_t pa, uint64_t size, uint64_t from, const int *vmid, const int *perm, unsigned count);
+bool hakios_mpss_wifi_space(void);
+void hakios_mpss_wifi_space_off(void);
+void hakios_mpss_wifi_faults(const char *when);
 void hakios_wifi_stop(void);           /* where a run ends in order: the Wi-Fi DSP, if it was started, shut down */
 int hakios_wifi_say(const char *format, ...) __printflike(1, 2);      /* a line of the Wi-Fi steps' log */
 int hakios_wifi_tell(const char *format, ...) __printflike(1, 2);     /* ... one that is said even with wifi=1 */

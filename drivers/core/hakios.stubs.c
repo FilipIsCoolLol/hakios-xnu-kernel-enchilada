@@ -76,21 +76,28 @@ void hakios_adreno_stop(void) {}
 void hakios_adreno_minute(void) {}
 #endif
 
-#ifndef HAKIOS_WIFI
+#ifndef HAKIOS_DSIBL
+void hakios_dsibl_init(void) {}
+#endif
+
+#if !defined(HAKIOS_WIFI) && !defined(HAKIOS_WIFI10)
 void hakios_wifi_init(void) {}
 void hakios_wifi_stop(void) {}
 void hakios_wifi_quiesce(void) {}
+#endif
+
+#ifndef HAKIOS_WIFILX
 errno_t hakios_apple80211_ioctl(__unused u_long command, __unused void *data) { return EOPNOTSUPP; }
 void HakiosWLANStart(__unused const char *interface, __unused const uint8_t *address) {}
 #endif
 
-#ifndef HAKIOS_ADSP
+#if !defined(HAKIOS_ADSP) && !defined(HAKIOS_ADSP845)
 void hakios_adsp_init(void) {}
 void hakios_adsp_stop(void) {}
 void hakios_adsp_quiesce(void) {}
 #endif
 
-#ifndef HAKIOS_MODEM
+#if !defined(HAKIOS_MODEM) && !defined(HAKIOS_MPSS845)
 void hakios_mpss_init(void) {}
 void hakios_mpss_stop(void) {}
 void hakios_mpss_quiesce(void) {}
@@ -126,7 +133,7 @@ void hakios_haptic_quiesce(void) {}
 void hakios_haptic_pretend(__unused uint32_t peak) {}
 #endif
 
-#ifndef HAKIOS_TORCH
+#if !defined(HAKIOS_TORCH) && !defined(HAKIOS_ENCHILADA_TORCH)
 void hakios_torch_init(void) {}
 void hakios_torch_quiesce(void) {}
 #endif
@@ -134,4 +141,8 @@ void hakios_torch_quiesce(void) {}
 #ifndef HAKIOS_CAMERA
 void hakios_camera_init(void) {}
 void hakios_camera_quiesce(void) {}
+#endif
+
+#ifndef HAKIOS_ENCHILADA_BQ27XXX
+void hakios_enchilada_charger_stop(void) {}
 #endif

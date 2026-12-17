@@ -390,7 +390,8 @@ wifi(void)
 		return;
 	}
 	for (const char *word = strtok(arguments, " "); word != NULL; word = strtok(NULL, " ")) {
-		wanted |= strcmp(word, "wifi=1") == 0;
+		/* the long switch, or the short one the Enchilada line uses (enchilada_defaults.h: enchilada_wifi=1 is wifi=1) */
+		wanted |= strcmp(word, "wifi=1") == 0 || strcmp(word, "enchilada_wifi=1") == 0;
 	}
 	if (!wanted) {
 		return;

@@ -47,6 +47,7 @@
 #include <mach/mach_types.h>
 #include <pexpert/pexpert.h>
 #include <sys/systm.h>
+#include <sys/sysctl.h>
 #include <sys/vnode.h>
 #include <sys/vnode_internal.h>
 
@@ -369,10 +370,14 @@ uart_init(void)
 }
 
 /* ---- what comes in: a ring of bytes, drained from the RX FIFO ---- */
-#define RX_RING 8192u
+#define RX_RING 65536u
 static uint8_t rx_ring[RX_RING];
 static unsigned rx_head, rx_count;
 static uint32_t rx_overflow, rx_junk;
+
+SYSCTL_DECL(_kern_hakios);
+SYSCTL_UINT(_kern_hakios, OID_AUTO, bt_uart_rx_overflow_bytes, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &rx_overflow, 0, "WCN3990 UART bytes lost because the receive ring was full");
 
 static void
 rx_pump(void)

@@ -1949,10 +1949,11 @@ hakios_adreno_init(void)
 	unsigned beta_stage = 0; // 10 means B9A (256x256 diagnostic)
 
 	if (!PE_parse_boot_arg_str("adreno", adreno_arg, sizeof(adreno_arg))) {
-		if (gpu_requested != 0) {
-			a630_note("a630: gpu=1 requested, but this build exposes only explicit diagnostic stages 18B, 18C, 18D, 18E, and 18F; no general user-space renderer is enabled\n");
-		}
-		return;
+		if (gpu_requested == 0) return;
+		/* gpu=1 is the normal iOS path: bring up through the proven CP/SMMU
+		 * milestone and publish HakiosGPU for Mesa/CoreAnimation. */
+		strlcpy(adreno_arg, "17", sizeof(adreno_arg));
+		a630_note("a630: gpu=1 requested; starting the validated A630 backend for iOS\n");
 	}
 	adreno_arg[sizeof(adreno_arg) - 1u] = '\0';
 	if ((adreno_arg[0] == 'B' || adreno_arg[0] == 'b') &&
@@ -2067,7 +2068,7 @@ hakios_adreno_init(void)
 	}
 	if (requested >= 3u) {
 		if (!a630_alpha03_cx_power_on()) {
-			printf("a630: stage 3 failed; no GPU clocks, GX, GMU firmware, SMMU setup, or GPU execution will run\n");
+			a630_note("a630: stage 3 failed; no GPU clocks, GX, GMU firmware, SMMU setup, or GPU execution will run\n");
 			return;
 		}
 		printf("a630: stage 3 complete; CX is on, all later GPU stages remain disabled\n");
@@ -2075,7 +2076,7 @@ hakios_adreno_init(void)
 	}
 	if (requested >= 4u) {
 		if (!a630_alpha04_cx_stability()) {
-			printf("a630: stage 4 failed; no later GPU stages will run\n");
+			a630_note("a630: stage 4 failed; no later GPU stages will run\n");
 			return;
 		}
 		printf("a630: stage 4 complete; CX stability checks and read-only snapshots passed\n");
@@ -2084,45 +2085,45 @@ hakios_adreno_init(void)
 
     if (requested >= 5) {
         if (!a630_alpha05_gmu_clocks()) {
-            printf("a630: stage 5 failed; later GPU stages will not run\n");
+            a630_note("a630: stage 5 failed; later GPU stages will not run\n");
             return;
         }
     }
     if (requested >= 6) {
         if (!a630_alpha05_gmu_alive()) {
-            printf("a630: stage 6 failed; no firmware or GX stage will run\n");
+            a630_note("a630: stage 6 failed; no firmware or GX stage will run\n");
             return;
         }
     }
 
     if (requested >= 7u) {
         if (!a630_alpha06_rscc_probe()) {
-            printf("a630: stage 7 failed; no later GPU stages will run\n");
+            a630_note("a630: stage 7 failed; no later GPU stages will run\n");
             return;
         }
     }
     if (requested >= 8u) {
         if (!a630_alpha07_smmu_survey()) {
-            printf("a630: stage 8 discovery incomplete; preserving read-only state\n");
-            printf("a630: Stage 9 remains eligible because its GMU TCM checks are independent\n");
+            a630_note("a630: stage 8 discovery incomplete; preserving read-only state\n");
+            a630_note("a630: Stage 9 remains eligible because its GMU TCM checks are independent\n");
         }
         if (requested < 9u) return;
     }
     if (requested >= 9u) {
         if (!a630_alpha07_gmu_firmware_probe()) {
-            printf("a630: stage 9 failed; GMU startup, HFI, GX and GPU execution remain disabled\n");
+            a630_note("a630: stage 9 failed; GMU startup, HFI, GX and GPU execution remain disabled\n");
             return;
         }
     }
     if (requested >= 10u) {
             if (!a630_alpha08_smmu_atos_probe()) {
-                    printf("a630: stage 10 failed; no GPU execution was attempted\n");
+                    a630_note("a630: stage 10 failed; no GPU execution was attempted\n");
                     return;
             }
     }
 	if (requested >= 11u) {
 		if (!a630_alpha09_gmu_smmu_setup()) {
-			printf("a630: Alpha 0.9 Stage 11 failed; later stages are not attempted\n");
+			a630_note("a630: Alpha 0.9 Stage 11 failed; later stages are not attempted\n");
 			return;
 		}
 	}
@@ -2148,7 +2149,21 @@ hakios_adreno_init(void)
         else
             a630_note("a630: Beta 1 B%u %s; later stages %s\n", beta_stage,
                 passed ? "PASS" : "FAIL", passed ? "remain opt-in" : "were not run");
+        /* B7 publishes the service inside a630_beta_run(). B8-B9A publish
+         * only after their actual GPU draw/readback checks pass. */
+        if (passed && beta_stage > 7u) {
+            a630_beta_service = true;
+            HakiosGPUStart();
+            a630_note("a630: B%u passed; HakiosGPU service registration requested for iOS\n", beta_stage);
+        } else if (passed && beta_stage < 7u && gpu_requested != 0u) {
+            a630_note("a630: B%u passed, but does not publish HakiosGPU; select B7 or a later passing stage for iOS graphics\n", beta_stage);
+        }
         return;
+    }
+    if (gpu_requested != 0u && requested >= 17u && a630_a097_complete) {
+        a630_beta_service = true;
+        HakiosGPUStart();
+        a630_note("a630: stage 17 passed; HakiosGPU service registration requested for Mesa/CoreAnimation\n");
     }
     if (request_stage18a || request_stage18b || request_stage18c || request_stage18d || request_stage18e || request_stage18f || request_stage19a) {
         if (!a630_a097_complete) {

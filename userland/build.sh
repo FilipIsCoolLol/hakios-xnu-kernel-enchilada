@@ -13,6 +13,10 @@
 #                      WIFID=0      without wifid, Darwin's Wi-Fi daemon, which is in by default (see below)
 #                      OSLOG="..."  labels of the jobs whose os_log output goes to the console ("all": every
 #                                   one of JOBS; default: only the window server, which says little)
+#                      SSH=1        start OpenSSH on ports 22 and 2222 with password and key login.
+#                                   SSH_PASSWORD sets root/mobile's initial password (default: alpine).
+#                                   Requires the local jb/ prefix and ssh/ host keys; passwords are hashed.
+#                                   Whenever jb/ is included, its prep.sh registers Sileo at each boot.
 #                      INJECT="..." the programs started with a library of ours, "LIBRARY NAME..." per line
 #                                   (default: src/inject.c in backboardd, src/inject_sb.c in SpringBoard,
 #                                   src/inject_media.c in mediaserverd);
@@ -77,6 +81,9 @@
 #   PREBUILT=1       do not compile anything: take our programs from ../prebuilt/userland (this is also
 #                    what happens when the cross toolchain is not set up, see ../xnu-deps/setup.sh);
 #                    the images are then made of them and of the Darwin files alone (python3)
+#                    Programs already built in obj/ and newer than the shipped copy are kept.
+#   REBUILD_BOOTSTRAP=1  compile init, child, stage0 and var_store from this tree even with PREBUILT=1;
+#                    useful when keeping the already-built graphics and other dynamic libraries.
 #   CHECK=1          check every image (every container) as it is made: apfsck has to find it clean and
 #                    the kernel's apfs_lib has to read every volume back as the directory it was made of
 #                    (../tools/apfs/check-image.sh; the system image takes a few minutes more)
@@ -85,6 +92,60 @@ set -e
 linkcopy() { if [ "$(uname)" = Darwin ]; then cp -cRp "$1" "$2"; else cp -al "$1" "$2"; fi; }
 cd "$(dirname "$(readlink -f "$0")")"
 source ../xnu-env.sh
+
+# The MPSS image belongs in the root used by this boot: system.apfs for RAM boot,
+# flashboot.apfs for a flash-root boot (init binds its /fw onto the UFS root).
+if [ -n "$MODEM" ] && [ -z "$FLASHBOOT" ]; then SYSTEM=1; fi
+stage_modem_firmware() {
+	local destination=$1 radio_device=${DEVICE:-} dtb file
+	if [ -z "$radio_device" ] && [ -f ../.config ]; then
+		radio_device=$(sed -n 's/^CONFIG_DEVICE="\([^"]*\)"$/\1/p' ../.config | head -n 1)
+	fi
+	radio_device=${radio_device:-redwood}
+	dtb="../devices/$radio_device/prebuilt/device-tree.dtb"
+	[ -f "$dtb" ] || { echo "build.sh: no device tree for $radio_device: $dtb" >&2; exit 1; }
+	[ -f ../fw-modem/modem.mdt ] || { echo "build.sh: MODEM=1 needs ../fw-modem/modem.mdt" >&2; exit 1; }
+	python3 ../tools/modem-firmware.py --dtb "$dtb" --firmware-dir ../fw-modem >/dev/null
+	case "$radio_device" in
+		 enchilada|fajita) [ -s ../fw-modem/mba.mbn ] || {
+			echo "build.sh: $radio_device MPSS needs ../fw-modem/mba.mbn" >&2; exit 1;
+		} ;;
+	esac
+	mkdir -p "$destination/fw"
+	cp ../fw-modem/modem.mdt "$destination/fw/"
+	for file in ../fw-modem/modem.b[0-9][0-9] ../fw-modem/modem.b[0-9][0-9][0-9]; do
+		[ -f "$file" ] && cp "$file" "$destination/fw/"
+	done
+	[ ! -f ../fw-modem/mba.mbn ] || cp ../fw-modem/mba.mbn "$destination/fw/"
+	if [ -d ../fw-modem/image ]; then
+		rm -rf "$destination/fw/image"
+		cp -R ../fw-modem/image "$destination/fw/image"
+	fi
+	if [ -d ../fw-modem/ath10k ]; then
+		rm -rf "$destination/fw/ath10k"
+		cp -R ../fw-modem/ath10k "$destination/fw/ath10k"
+	fi
+	echo "build.sh: checked $radio_device MPSS firmware and staged it in $destination/fw"
+}
+
+stage_bluetooth_firmware() {
+	local destination=$1 file
+	[ -n "$BT" ] || return 0
+	for file in crbtfw21.tlv crnv21.bin; do
+		[ -s "../fw-bt/$file" ] || {
+			echo "build.sh: BT=1 requires ../fw-bt/$file" >&2
+			exit 1
+		}
+	done
+	mkdir -p "$destination/fw"
+	install -m 0644 ../fw-bt/crbtfw21.tlv ../fw-bt/crnv21.bin "$destination/fw/"
+	echo "build.sh: WCN3990 Bluetooth firmware staged in $destination/fw"
+}
+
+configure_ssh_prefix() {
+	[ -n "$SSH" ] || return 0
+	python3 mkssh.py "$1"
+}
 
 CC="xnu-clang -arch arm64 -Os -static -nostdlib -ffreestanding -fno-stack-protector -fno-builtin -Wall -Wextra"
 LD="-Wl,-e,_start -Wl,-pagezero_size,0x100000000"
@@ -105,7 +166,7 @@ for d in rootfs cryptex cryptex-app; do
 done
 # The stock Darwin jobs given to launchd, roughly in the order they were brought up.
 DARWIN_JOBS=${JOBS-"
-	com.apple.notifyd com.apple.cfprefsd.xpc.daemon com.apple.cfprefsd.xpc.daemon.system com.apple.logd
+	com.apple.notifyd com.apple.configd com.apple.cfprefsd.xpc.daemon com.apple.cfprefsd.xpc.daemon.system com.apple.logd
 	com.apple.syslogd com.apple.distnoted.xpc.daemon com.apple.diagnosticd com.apple.fseventsd
 	com.apple.containermanagerd com.apple.containermanagerd.system com.apple.runningboardd
 	com.apple.backboardd com.apple.mobile.usermanagerd com.apple.mobilegestalt.xpc com.apple.lsd
@@ -136,11 +197,14 @@ SILEO_BIN="chmod cp mkdir mv rm"
 # (libhakios.tweaks is the tweak loader of the package manager's prefix, src/inject_tweaks.c: in
 # SpringBoard the library above opens it, here it is named for the programs that have no library of
 # ours -- Settings, where a tweak's own pane belongs. Add a program's name to have tweaks in it.)
+# SnowBoard's standalone settings app also needs its UIKit helper. Without it,
+# SnowBoardLocalisation is absent and Select Theme formats a nil string and aborts.
 INJECT=${INJECT-"/redwood/lib/libhakios.dylib backboardd containermanagerd containermanagerd_system
 /redwood/lib/libhakios.sb.dylib SpringBoard
 /redwood/lib/libhakios.media.dylib mediaserverd
 /redwood/lib/libhakios.app.dylib Sileo
-/redwood/lib/libhakios.tweaks.dylib Preferences"}
+/redwood/lib/libhakios.tweaks.dylib Preferences
+/var/jb/Library/MobileSubstrate/DynamicLibraries/Snowboard.dylib SnowBoard"}
 if [ -n "$BT" ]; then
     INJECT="$INJECT
 /redwood/lib/libhakios.bt.dylib BlueTool bluetoothd"
@@ -148,14 +212,41 @@ fi
 mkdir -p obj
 
 if [ -z "$PREBUILT" ] && ! command -v ld64 >/dev/null; then PREBUILT=1; fi
+# HAKIOS_NATIVE_UFS_METAL_PREFLIGHT_V1: compile the new init even for flash boots using prebuilt programs.
+if [ -n "$FLASHBOOT" ] && [ -n "$PREBUILT" ]; then
+    REBUILD_BOOTSTRAP=1
+fi
+# Fail early rather than silently link a Metal plugin without the requested backend.
+if [ "${METAL_PLUGIN:-}" = ca ] && [ -n "${M2V:-}" ]; then
+    if [ -n "$PREBUILT" ]; then
+        echo "build.sh: M2V=1 with METAL_PLUGIN=ca needs a source userspace build (PREBUILT unset and ld64 available)" >&2
+        exit 1
+    fi
+    if [ -z "${TURNIP:-}" ]; then
+        echo "build.sh: M2V=1 with METAL_PLUGIN=ca needs TURNIP=1" >&2
+        exit 1
+    fi
+    for f in ../xnu-deps/build/mesa/out/libvulkan_freedreno.dylib \
+        ../xnu-deps/build/m2v/out/frontend.o \
+        ../xnu-deps/build/m2v/out/libadreno_metal_bridge.a; do
+        if [ ! -s "$f" ]; then
+            echo "build.sh: missing $f; run tools/mk-turnip.sh and tools/mk-m2v.sh before building the image" >&2
+            exit 1
+        fi
+    done
+fi
 if [ -n "$PREBUILT" ]; then
-	echo "build.sh: not compiling, using the programs in prebuilt/userland"
+	echo "build.sh: reusing programs from obj/ or prebuilt/userland"
 	for f in ../prebuilt/userland/*; do
+		# Do not replace a locally rebuilt startup program or driver bridge with an older release.
+		[ ! -f "obj/$(basename "$f")" ] || [ ! "obj/$(basename "$f")" -nt "$f" ] || continue
 		# keep a file that did not change (and its time stamp): system.apfs depends on stage0
 		cmp -s "$f" "obj/$(basename "$f")" || cp "$f" obj/
 	done
 	cp obj/hello hello
-else
+fi
+if [ -z "$PREBUILT" ] || [ -n "$REBUILD_BOOTSTRAP" ]; then
+	echo "build.sh: compiling startup programs from userland/src"
 	$CC $LD -o hello src/hello.c
 	$CC -Ilibmini -c libmini/mini.c -o obj/mini.o
 	$CC -c libmini/start.S -o obj/start.o
@@ -166,11 +257,23 @@ else
 	done
 fi
 
+# Native libarchive is in the stock iOS shared cache; this tool does not depend on /var/jb.
+$DYN -Wall -Wextra -Wno-deprecated-declarations -o obj/procursus_store src/procursus_store.c -larchive
+if [ "${DEVICE:-}" = enchilada ]; then
+    $DYN -o obj/enchilada_services src/enchilada_services.c
+fi
+
 # --- the small image ------------------------------------------------------------------------------
 rm -rf root
 mkdir -p root/sbin root/bin root/etc root/share root/LaunchDaemons
 cp obj/init root/sbin/init
-cp obj/child root/bin/child
+cp obj/child root/bin/
+install -m 0755 obj/procursus_store root/bin/procursus_store
+install -m 0755 procursus-bootstrap.sh root/bin/procursus-bootstrap.sh
+if [ "${DEVICE:-}" = enchilada ]; then
+    install -m 0755 obj/enchilada_services root/bin/enchilada_services
+    cp com.hakios.enchilada-hardware.plist root/LaunchDaemons/
+fi
 # The data volume into the flash and back (src/var_store.c), and the job that saves it when a run
 # ends: the program and its job together, away from the Darwin job list below, which several working
 # copies are editing at once.
@@ -245,7 +348,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 			{ ${LDID:-ldid} -Ssrc/wifipw_test.entitlements obj/wifipw_test 2>/dev/null ||
 			  echo "build.sh: no ldid: wifipw_test is unsigned, and the keychain will refuse it (-34018)"; }
 		# our library for inside stock Darwin programs (the jobs in INJECT are started with it)
-		$DYN -dynamiclib -install_name /redwood/lib/libhakios.dylib -framework CoreFoundation -framework IOKit -lobjc \
+		$DYN -dynamiclib -install_name /redwood/lib/libhakios.dylib -framework CoreFoundation -framework IOKit -lobjc -lm \
 			-o obj/libhakios.dylib src/inject.c
 		$DYN -dynamiclib -install_name /redwood/lib/libhakios.sb.dylib -framework CoreFoundation -framework CoreGraphics -framework IOKit -framework IOSurface -lobjc \
 			-o obj/libhakios.sb.dylib src/inject_sb.c
@@ -344,12 +447,47 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 			M=../xnu-deps/build/mesa/out
 			[ -f $M/libvulkan_freedreno.dylib ] || ../tools/mk-turnip.sh
 			$DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -o obj/vk_test src/vk_test.c
+			$DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -o obj/vk_host_image_probe src/vk_host_image_probe.c
 			cp $M/libvulkan_freedreno.dylib obj/
+			# and the second round, our own compute shader (src/add.comp -> add_spv.h -> vkCmdDispatch)
+			[ -f src/add_spv.h ] || (command -v glslangValidator >/dev/null && \
+				(cd src && glslangValidator -V --target-env vulkan1.0 add.comp -o add.spv && python3 -c "
+import struct
+data = open('add.spv','rb').read()
+words = struct.unpack('<%dI' % (len(data)//4), data)
+with open('add_spv.h','w') as f:
+    f.write('/* add.comp compiled to SPIR-V 1.0 (glslangValidator -V --target-env vulkan1.0) */\n')
+    f.write('static const uint32_t add_spv[] = {\n')
+    for i in range(0, len(words), 6):
+        f.write('\t' + ', '.join('0x%08xu' % w for w in words[i:i+6]) + ',\n')
+    f.write('};\n')
+print('add_spv.h:', len(words), 'SPIR-V words')")) || true
+			[ -f src/add_spv.h ] && $DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -Isrc -o obj/vk_compute_test src/vk_compute_test.c
+			# and the third round, the triangle (src/tri.vert + tri.frag -> tri_{vert,frag}_spv.h)
+			[ -f src/tri_vert_spv.h ] || (command -v glslangValidator >/dev/null && (cd src && \
+				glslangValidator -V --target-env vulkan1.0 tri.vert -o tri_vert.spv && \
+				glslangValidator -V --target-env vulkan1.0 tri.frag -o tri_frag.spv && python3 -c "
+import struct
+for name in ['tri_vert', 'tri_frag']:
+    data = open(name + '.spv','rb').read()
+    words = struct.unpack('<%dI' % (len(data)//4), data)
+    with open(name + '_spv.h','w') as f:
+        f.write('/* %s compiled to SPIR-V 1.0 (glslangValidator -V --target-env vulkan1.0) */\n' % name)
+        f.write('static const uint32_t %s_spv[] = {\n' % name)
+        for i in range(0, len(words), 6):
+            f.write('\t' + ', '.join('0x%08xu' % w for w in words[i:i+6]) + ',\n')
+        f.write('};\n')
+    print(name + '_spv.h:', len(words), 'SPIR-V words')
+")) || true
+			[ -f src/tri_vert_spv.h ] && $DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -Isrc -o obj/vk_triangle_test src/vk_triangle_test.c
+			[ -f src/tri_vert_spv.h ] && $DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -Isrc -framework IOKit -framework CoreFoundation -o obj/vk_present_test src/vk_present_test.c
 			if [ -n "${M2V:-}" ]; then
 				V=../xnu-deps/build/m2v/out
 				[ -f $V/frontend.o ] || ../tools/mk-m2v.sh
 				${DYN/xnu-clang/xnu-clang++} -fobjc-arc -o obj/m2v_test src/m2v_test.m $V/frontend.o $V/libadreno_metal_bridge.a \
 					-framework Foundation -framework Metal -framework IOSurface -framework CoreFoundation -lc++ -lobjc
+				${DYN/xnu-clang/xnu-clang++} -std=c++17 -fobjc-arc -o obj/m2v_surface_draw_test src/m2v_surface_draw_test.mm $V/frontend.o $V/libadreno_metal_bridge.a \
+					-framework Foundation -framework Metal -framework IOSurface -framework IOKit -framework CoreFoundation -lc++ -lobjc
 			fi
 		fi
 	fi
@@ -403,7 +541,12 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 	if [ -n "${TURNIP:-}" ]; then
 		cp obj/libvulkan_freedreno.dylib root/lib/
 		cp obj/vk_test root/bin/
+		[ -f obj/vk_compute_test ] && cp obj/vk_compute_test root/bin/
+		[ -f obj/vk_triangle_test ] && cp obj/vk_triangle_test root/bin/
+		[ -f obj/vk_present_test ] && cp obj/vk_present_test root/bin/
+		[ -f obj/vk_host_image_probe ] && cp obj/vk_host_image_probe root/bin/
 		[ -f obj/m2v_test ] && cp obj/m2v_test root/bin/
+		[ -f obj/m2v_surface_draw_test ] && cp obj/m2v_surface_draw_test root/bin/
 	fi
 	if [ -n "$GL" ]; then
 		cp obj/libOSMesa.8.dylib root/lib/
@@ -479,15 +622,40 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 	# and not by what select-system.py extracted here (--root-volume; seven jobs turn on the difference,
 	# fairplayd among them).
 	cp com.hakios.demo.plist com.hakios.wifi.plist root/LaunchDaemons/
+	if [ -d ../jb/root/var/jb ]; then
+		[ -f ../jb/root/var/jb/prep.sh ] || { echo "build.sh: the local jb/ prefix has no prep.sh" >&2; exit 1; }
+		cp com.hakios.bootstrap.plist com.hakios.procursus.plist root/LaunchDaemons/
+	fi
+	if [ -n "$SSH" ]; then
+		[ -x ../jb/root/var/jb/usr/sbin/sshd ] && [ -x ../jb/root/var/jb/usr/libexec/sftp-server ] &&
+		    [ -s root/var/root/.ssh/ssh_host_ed25519_key ] || {
+			echo "build.sh: SSH=1 needs OpenSSH in jb/ and a local ssh/ssh_host_ed25519_key (without SHARE=1)" >&2
+			exit 1
+		}
+		cp com.hakios.sshd.plist root/LaunchDaemons/
+		install -m 0644 sshd_config root/etc/sshd_config
+	fi
 	VOLUME=""
 	[ -n "$FLASHBOOT" ] && [ -f $DARWIN/rootfs.slt ] && VOLUME="--root-volume $DARWIN/rootfs.slt"
 	[ -n "$DARWIN_JOBS" ] && OSLOG=${OSLOG-com.apple.backboardd} ./mkjobs.py ${REST:+--rest} $VOLUME $DARWIN/rootfs root/LaunchDaemons $DARWIN_JOBS
 fi
+# launchd refuses plists and their directories if they are writable by the group.
+# The host may use umask 0002, producing 0664 files / 0775 directories.
+chmod 0755 root root/LaunchDaemons
+chmod 0644 root/LaunchDaemons/*.plist
 # firmware of the phone's own hardware, where somebody has pulled it from the phone's Android into ../fw-gpu
 # (it is the vendor's and never in the repository): the kernel's GPU bring-up, drivers/gpu/hakios.adreno.c, finds it in fw/
 if [ -d ../fw-gpu ]; then
 	mkdir -p root/fw
 	cp ../fw-gpu/* root/fw/
+fi
+# ... and the sensor hub's files (board/fastrpc.c: the registry and chips'
+# configuration the sensor DSP reads over FastRPC, served from /fw/sensors
+# at Android's paths; from the phone's own Android: vendor/etc/sensors and
+# persist/sensors, in ../fw-sensors with a manifest of them)
+if [ -d ../fw-sensors ]; then
+	mkdir -p root/fw/sensors
+	cp -a ../fw-sensors/. root/fw/sensors/
 fi
 # ... and the image of the Wi-Fi DSP, from /vendor/firmware_mnt/image of the same Android into ../fw-wifi
 # (drivers/wifi/hakios.wifi.c; 7.6 MB), with what the radio's firmware is sent once it runs: this phone's
@@ -498,12 +666,15 @@ if [ -f ../fw-wifi/wpss.mdt ]; then
 	for f in bd_m20gl.elf regdb_xiaomi.bin; do
 		[ -f ../fw-wifi/qca6750/$f ] && install -m 0644 ../fw-wifi/qca6750/$f root/fw/
 	done
-	# the network the radio is to join: its name on the first line, its passphrase on the second. Yours, and
-	# so not in the repository; it goes where the firmware goes and the kernel reads it there (wifi_join=1)
-	rm -f root/fw/network
-	# SHARE=1: leave it out, for an image that is going to somebody else -- it is a passphrase
-	if [ -z "$SHARE" ] && [ -f ../fw-wifi/network ]; then install -m 0600 ../fw-wifi/network root/fw/network; fi
 fi
+# The WCN3990 also reads this from the small image; it does not have a separate WPSS image.
+# SHARE=1 leaves the passphrase out of an image made for somebody else.
+rm -f root/fw/network
+if [ -z "$SHARE" ] && [ -f ../fw-wifi/network ]; then
+	mkdir -p root/fw
+	install -m 0600 ../fw-wifi/network root/fw/network
+fi
+stage_bluetooth_firmware root
 # ... and the vibration motor's waveforms, the phone's /vendor/firmware/aw8697_haptic.bin, from ../fw-haptic
 # (drivers/haptic/hakios.haptic.c, haptic=3; 3.6 KB, the vendor's and not in the repository either)
 if [ -f ../fw-haptic/aw8697_haptic.bin ]; then
@@ -574,11 +745,12 @@ for f in $(cd root && find lib bin -type f -size +4M 2>/dev/null); do
 	mkdir -p big/$(dirname $f)
 	mv root/$f big/$f
 	ln -s /usr/local/redwood/$f root/$f
-	echo "build.sh: $f ($(stat -c %s big/$f) bytes) in the system image, /usr/local/redwood/$f"
+	echo "build.sh: $f ($(stat -c %s big/$f) bytes) in the resident image, /usr/local/redwood/$f"
 done
-[ -d big ] && SYSTEM=1          # (the links point into it: it is made again with them)
+if [ -d big ] && [ -z "$FLASHBOOT" ]; then SYSTEM=1; fi
 # the image: zlib where it saves room (a small file whole in its attribute, as Apple keeps them); fw/
 # as it is, which the kernel's drivers use where it lies in memory (drivers/storage/hakios.image.c)
+python3 ../tools/check-procursus-staging.py root
 python3 ../tools/apfs/mkapfs.py -z --plain fw -o root.apfs redwood=root | tail -1
 [ -z "$CHECK" ] || ../tools/apfs/check-image.sh root.apfs redwood=root
 
@@ -602,6 +774,20 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
 	rm -rf flashboot flashboot.os
 	mkdir -p flashboot/sbin flashboot/redwood flashboot/dev flashboot/flash flashboot/Cryptexes/OS flashboot/Cryptexes/App
 	cp obj/stage0 flashboot/sbin/launchd
+	# Large /redwood libraries also have to be available with the stock UFS root.
+	# init binds this directory at /usr/local/redwood before it switches roots.
+	if [ -d big ]; then
+		mkdir -p flashboot/usr/local
+		cp -a big flashboot/usr/local/redwood
+	fi
+	# Additional userland driver files can be staged without modifying the UFS
+	# system image. Paths and service registration remain the driver's job;
+	# kernel drivers must still be compiled into the kernel.
+	if [ -d flashboot-drivers ]; then
+		mkdir -p flashboot/usr/local/redwood/lib/hakios-drivers
+		cp -a flashboot-drivers/. flashboot/usr/local/redwood/lib/hakios-drivers/
+		echo "build.sh: extra userland drivers staged in flashboot at /usr/local/redwood/lib/hakios-drivers"
+	fi
 	# the OS cryptex, and the shared cache in it, only where this image will carry it:
 	# with CRYPTEXES=flash the cryptexes are read from the phone's flash and this tree is
 	# built and thrown away unused. The guard ends with the cache: everything after it goes
@@ -627,11 +813,18 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
 		mkdir -p flashboot/fw
 		cp ../fw-audio/aw882xx_acf.bin flashboot/fw/
 	fi
+	[ -z "$MODEM" ] || stage_modem_firmware flashboot
+	stage_bluetooth_firmware flashboot
+	if [ -d ../fw-sensors ]; then
+		mkdir -p flashboot/fw/sensors
+		cp -a ../fw-sensors/. flashboot/fw/sensors/
+	fi
 	# the package manager's prefix, when tools/mk-jb.sh has fetched one: /jb of the boot volume, which is
 	# /private/preboot/jb once the Darwin volume is the root -- the volume where a rootless jailbreak keeps its
 	# Procursus on an iPhone as well; init grafts it onto /var/jb (src/init.c, mount_writable)
 	if [ -d ../jb/root/var/jb ]; then
 		cp -a ../jb/root/var/jb flashboot/jb
+		configure_ssh_prefix flashboot/jb
 		mkdir -p flashboot/jb-rw        # where init mounts the prefix's writable copy (src/init.c)
 		# and what Sileo runs from /bin, for init to put over the Darwin volume's /bin (see the system image below)
 		mkdir -p flashboot/jb-bin
@@ -640,6 +833,9 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
 		done
 		echo "  the package manager's prefix: $(du -sh flashboot/jb | cut -f1) as /jb of the boot volume"
 	fi
+	# OpenPAM checks every real parent directory of its modules, including this volume
+	# after it becomes /private/preboot. A host umask of 0002 otherwise leaves it 0775.
+	chmod 0755 flashboot
 	python3 ../tools/apfs/mkapfs.py -z --plain fw -o flashboot.boot.apfs Boot=flashboot | tail -1
 	[ -z "$CHECK" ] || ../tools/apfs/check-image.sh flashboot.boot.apfs Boot=flashboot
 	# the third container: Apple's App cryptex as it is (10 MB; unpack.sh), for the boot volume's Cryptexes/App
@@ -660,7 +856,8 @@ if [ -n "$FLASHBOOT" ] && [ -f $CACHE/dyld_shared_cache_arm64 ]; then
 fi
 
 # --- the system image -----------------------------------------------------------------------------
-if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
+if { [ -z "$FLASHBOOT" ] || [ -n "$SYSTEM" ]; } &&
+   [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
 	{ [ ! -f system.apfs ] || [ obj/stage0 -nt system.apfs ] || [ $DARWIN/system.manifest -nt system.apfs ] ||
 	  [ $DARWIN/cryptex -nt system.apfs ] || [ $DARWIN/cryptex-app -nt system.apfs ] || [ -n "$SYSTEM" ]; }; then
 	# what sysimage/select-system.py has chosen since sysimage/rootfs was extracted is not in it, and would not be
@@ -701,29 +898,9 @@ if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
 	# only when explicitly requested, after checking every loadable segment against this DTB.
 	# This stages the files; a separate XNU MPSS driver is still required to start the modem.
 	if [ -n "$MODEM" ]; then
-		[ -f ../fw-modem/modem.mdt ] || { echo "build.sh: MODEM=1 needs ../fw-modem/modem.mdt" >&2; exit 1; }
-		../devices/redwood/tools/modem_firmware.py --dtb ../devices/redwood/prebuilt/device-tree.dtb --firmware-dir ../fw-modem \
-			--node /soc/qcom,mss@4080000 >/dev/null
-		mkdir -p sysroot/fw
-		cp ../fw-modem/modem.mdt ../fw-modem/modem.b[0-9][0-9] sysroot/fw/
-		# ... and the firmware partition's image/ (its mcfg configurations and the registry's *.jsn, pulled from
-		# the phone's /vendor/firmware_mnt/image into ../fw-modem/image), which the modem reads over TFTP (hakios.mpss.c)
-		if [ -d ../fw-modem/image ]; then
-			rm -rf sysroot/fw/image && cp -R ../fw-modem/image sysroot/fw/image
-		fi
+		stage_modem_firmware sysroot
 	fi
-		# OnePlus 6 Qualcomm WCN3990 Bluetooth firmware.
-	if [ -n "$BT" ]; then
-		for f in crbtfw21.tlv crnv21.bin; do
-			[ -s "../fw-bt/$f" ] || {
-				echo "build.sh: BT=1 requires ../fw-bt/$f" >&2
-				exit 1
-			}
-		done
-		mkdir -p sysroot/fw
-		install -m 0644 ../fw-bt/crbtfw21.tlv ../fw-bt/crnv21.bin sysroot/fw/
-		echo "build.sh: WCN3990 Bluetooth firmware staged in /fw"
-	fi
+	stage_bluetooth_firmware sysroot
 
 # ... and the speaker amplifiers' configuration, the phone's /vendor/etc/aw882xx_acf.bin (drivers/audio/hakios.speaker.c,
 	# for sound=3): Android's own register values, which are not in the repository either
@@ -737,6 +914,7 @@ if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
 	if [ -d ../jb/root/var/jb ]; then
 		rm -rf sysroot/jb
 		cp -a ../jb/root/var/jb sysroot/jb
+		configure_ssh_prefix sysroot/jb
 		# the applications of the prefix are system applications here: LaunchServices builds its
 		# database afresh at every boot by walking /Applications, which is how their icons appear
 		for app in sysroot/jb/Applications/*.app; do
@@ -775,6 +953,7 @@ if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
 	done
 	# zlib where it saves room, as Apple keeps the root (a small file whole in its attribute): 5.4 GB of
 	# files in 2.5 GB, what fits into the phone's RAM beside Darwin
+        chmod 0755 sysroot
 	python3 ../tools/apfs/mkapfs.py -z -o system.apfs System=sysroot,manifest=$DARWIN/system.manifest | tail -1
 	[ -z "$CHECK" ] || ../tools/apfs/check-image.sh system.apfs System=sysroot,manifest=$DARWIN/system.manifest
 	rm -rf sysroot

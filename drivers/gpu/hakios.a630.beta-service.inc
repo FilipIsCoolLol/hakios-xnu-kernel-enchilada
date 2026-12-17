@@ -7,12 +7,82 @@
 #include "hakios.a630.beta-memory.h"
 extern void HakiosGPUStart(void);
 static struct a630_beta_allocator a630_beta_allocator;
-static uint64_t *a630_beta_l3[512];
+/* Multi-root table declarations below. */
 static bool a630_beta_service, a630_beta_faulted, a630_beta_stopped;
 static uint32_t a630_beta_issued, a630_beta_completed;
 static uint64_t a630_beta_elapsed;
 static uint32_t a630_beta_submissions;
 uint32_t gpu_log;
+
+/* HAKIOS_A630_VA_V2: CB0 uses 39-bit input, 4 KiB granules. Keep existing
+ * root[0], and own only previously empty root descriptors below 4 GiB. */
+#define A630_BETA_ROOTS 4u
+#define A630_BETA_L3_COUNT (A630_BETA_ROOTS * 512u)
+static uint64_t *a630_beta_l2[A630_BETA_ROOTS];
+static uint64_t *a630_beta_l3[A630_BETA_L3_COUNT];
+static uint16_t a630_beta_dirty_first[A630_BETA_L3_COUNT];
+static uint16_t a630_beta_dirty_last[A630_BETA_L3_COUNT]; /* exclusive, 0=clean */
+static uint16_t a630_beta_dirty_list[A630_BETA_L3_COUNT];
+static unsigned a630_beta_dirty_count;
+
+static bool a630_beta_init_aperture(void)
+{
+    if (a630_beta_allocator.limit) return true;
+    if (!a630_a097_smmu_ready || !a630_a072_root_va || !a630_a072_l2_va) return false;
+    uint64_t *root=(uint64_t *)(uintptr_t)a630_a072_root_va;
+    uint64_t pa=kvtophys(a630_a072_l2_va);
+    if (!pa || (pa&4095) || pa>=A630_A097_GPU_PHYS_LIMIT ||
+        root[0]!=(pa|A630_A097_GPU_PTE_TABLE)) return false;
+    a630_beta_l2[0]=(uint64_t *)(uintptr_t)a630_a072_l2_va;
+    unsigned n=1;
+    while (n<A630_BETA_ROOTS && !root[n]) n++;
+    a630_beta_allocator.limit=(uint64_t)n<<30;
+    a630_note("a630: beta VA V2: aperture [%#llx,%#llx), %u MiB; %u slots\n",
+        (unsigned long long)A630_BETA_VA_START,
+        (unsigned long long)a630_beta_allocator.limit,
+        (unsigned)((a630_beta_allocator.limit-A630_BETA_VA_START)>>20), A630_BETA_ALLOCS);
+    return true;
+}
+
+static uint64_t *a630_beta_get_l2(unsigned n)
+{
+    if (n>=A630_BETA_ROOTS || ((uint64_t)n<<30)>=a630_beta_allocator.limit) return NULL;
+    if (a630_beta_l2[n]) return a630_beta_l2[n];
+    uint64_t *root=(uint64_t *)(uintptr_t)a630_a072_root_va;
+    if (root[n]) return NULL; /* never replace a mapping not owned by beta */
+    uint64_t pa=0;
+    uint64_t *table=a630_a072_new_table(&pa);
+    if (!table || !pa || (pa&4095) || pa>=A630_A097_GPU_PHYS_LIMIT) return NULL;
+    a630_a072_clean_to_memory((vm_offset_t)table,4096);
+    root[n]=pa|A630_A097_GPU_PTE_TABLE;
+    a630_a072_clean_to_memory((vm_offset_t)&root[n],8);
+    a630_beta_l2[n]=table;
+    return table;
+}
+
+static void a630_beta_dirty(unsigned i, unsigned slot)
+{
+    if (!a630_beta_dirty_last[i]) {
+        a630_beta_dirty_list[a630_beta_dirty_count++]=(uint16_t)i;
+        a630_beta_dirty_first[i]=(uint16_t)slot;
+        a630_beta_dirty_last[i]=(uint16_t)(slot+1);
+    } else {
+        if (slot<a630_beta_dirty_first[i]) a630_beta_dirty_first[i]=(uint16_t)slot;
+        if (slot+1>a630_beta_dirty_last[i]) a630_beta_dirty_last[i]=(uint16_t)(slot+1);
+    }
+}
+
+static void a630_beta_publish_leaves(void)
+{
+    for (unsigned j=0;j<a630_beta_dirty_count;j++) {
+        unsigned i=a630_beta_dirty_list[j];
+        unsigned lo=a630_beta_dirty_first[i], hi=a630_beta_dirty_last[i];
+        a630_a072_clean_to_memory((vm_offset_t)&a630_beta_l3[i][lo],(hi-lo)*8);
+        a630_beta_dirty_last[i]=0;
+    }
+    a630_beta_dirty_count=0;
+}
+
 
 static bool
 a630_beta_tlb_sync(void)
@@ -33,25 +103,45 @@ a630_beta_tlb_sync(void)
 static bool
 a630_beta_map_page(uint64_t address, uint64_t phys, bool read_only)
 {
-    if (a630_beta_faulted || !a630_a097_smmu_ready || address>=A630_BETA_VA_END ||
-        ((address|phys)&4095) || !phys || phys>=A630_A097_GPU_PHYS_LIMIT) return false;
+    const bool diagnostic = !a630_beta_service;
+    if (a630_beta_faulted || !a630_a097_smmu_ready ||
+        ((address|phys)&4095) || !phys ||
+        phys>=A630_A097_GPU_PHYS_LIMIT) return false;
+
+    if (diagnostic) {
+        if (address<0x03000000ull ||
+            address>=0x03200000ull) return false;
+    } else {
+        if (address<A630_BETA_VA_START ||
+            address>=a630_beta_allocator.limit) return false;
+    }
     unsigned l2_index=(unsigned)(address>>21), slot=(unsigned)((address>>12)&511);
-    uint64_t *l2=(uint64_t *)(uintptr_t)a630_a072_l2_va;
+    uint64_t *l2=diagnostic
+        ? (uint64_t *)(uintptr_t)a630_a072_l2_va
+        : a630_beta_get_l2((unsigned)(address>>30));
+    if (!l2 || l2_index>=A630_BETA_L3_COUNT) return false;
+    unsigned local=l2_index&511u;
     if (!a630_beta_l3[l2_index]) {
         // Never overwrite the ring, firmware, scratch or alpha render target.
-        if (l2[l2_index]) return false;
+        if (l2[local]) return false;
         uint64_t pa=0;
         uint64_t *table=a630_a072_new_table(&pa);
-        if (!table || !pa || pa>=A630_A097_GPU_PHYS_LIMIT) return false;
+        if (!table || !pa || (pa&4095) || pa>=A630_A097_GPU_PHYS_LIMIT) return false;
         a630_a072_clean_to_memory((vm_offset_t)table,4096);
         a630_beta_l3[l2_index]=table;
-        l2[l2_index]=pa|A630_A097_GPU_PTE_TABLE;
-        a630_a072_clean_to_memory(a630_a072_l2_va,4096);
+        l2[local]=pa|A630_A097_GPU_PTE_TABLE;
+        if (diagnostic)
+            a630_a072_clean_to_memory(a630_a072_l2_va,4096);
+        else
+            a630_a072_clean_to_memory((vm_offset_t)&l2[local],8);
     }
     uint64_t *entry=&a630_beta_l3[l2_index][slot];
     if (*entry) return false;
     *entry=phys|A630_A097_GPU_PTE_ATTR|(read_only?A630_A097_GPU_PTE_READ_ONLY:0);
-    a630_a072_clean_to_memory((vm_offset_t)entry,sizeof(*entry));
+    if (diagnostic)
+        a630_a072_clean_to_memory((vm_offset_t)entry,sizeof(*entry));
+    else
+        a630_beta_dirty(l2_index,slot);
     return true;
 }
 
@@ -90,6 +180,7 @@ hakios_gpu_parameter(uint32_t which, uint64_t *value)
 }
 uint64_t hakios_gpu_address(uint64_t size) {
     if (!a630_beta_service || a630_beta_faulted || a630_beta_stopped) return 0;
+    if (!a630_beta_init_aperture()) return 0;
     return a630_beta_address_alloc(&a630_beta_allocator,size);
 }
 void hakios_gpu_address_free(uint64_t address,uint64_t size) {
@@ -101,7 +192,7 @@ bool hakios_gpu_map(uint64_t address,uint64_t phys,bool read_only) {
     return !a630_beta_stopped && a630_beta_address_find(&a630_beta_allocator,address,4096) &&
         a630_beta_map_page(address,phys,read_only);
 }
-void hakios_gpu_mapped(void) { (void)a630_beta_tlb_sync(); }
+void hakios_gpu_mapped(void) { a630_beta_publish_leaves(); (void)a630_beta_tlb_sync(); }
 void hakios_gpu_unmap(uint64_t address,uint64_t size) {
     if (a630_beta_faulted || (address&4095) || (size&4095) ||
         !a630_beta_address_find(&a630_beta_allocator,address,size)) return;
@@ -109,8 +200,9 @@ void hakios_gpu_unmap(uint64_t address,uint64_t size) {
         uint64_t *table=a630_beta_l3[p>>21];
         if (!table) continue;
         table[(p>>12)&511]=0;
-        a630_a072_clean_to_memory((vm_offset_t)&table[(p>>12)&511],8);
+        a630_beta_dirty((unsigned)(p>>21),(unsigned)((p>>12)&511));
     }
+    a630_beta_publish_leaves();
     (void)a630_beta_tlb_sync();
 }
 void hakios_gpu_to_memory(void *start,uint64_t size) {

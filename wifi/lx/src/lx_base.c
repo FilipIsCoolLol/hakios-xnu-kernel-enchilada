@@ -241,6 +241,8 @@ ticks_to_ns(unsigned long ticks)
 }
 
 static struct timer_list *armed[16];
+static struct timer_list *running;		/* the timer whose function the ticker is calling, if one */
+static int frozen;				/* lx_timers_stop(): no timer and no delayed work any more */
 static struct {
 	struct delayed_work *work;		/* to be queued on ... */
 	struct workqueue_struct *queue;		/* ... when the ticks have reached ... */
@@ -260,23 +262,30 @@ ticker(void *argument)
 		lx_os_lock();
 		lx_os_sleep(&jiffies, 2 * 1000000ull);
 		jiffies = (unsigned long)((lx_os_nanoseconds() - began) / 1000000ull);
-		for (unsigned i = 0; i < nitems(armed) && due == NULL; i++) {
+		for (unsigned i = 0; i < nitems(armed) && due == NULL && !frozen; i++) {
 			if (armed[i] != NULL && (long)(jiffies - armed[i]->expires) >= 0) {
 				due = armed[i];
 				armed[i] = NULL;
 			}
 		}
-		for (unsigned i = 0; i < nitems(later) && work == NULL; i++) {
+		for (unsigned i = 0; i < nitems(later) && work == NULL && !frozen; i++) {
 			if (later[i].work != NULL && (long)(jiffies - later[i].when) >= 0) {
 				work = later[i].work;
 				queue = later[i].queue;
 				later[i].work = NULL;
 			}
 		}
+		running = due;
 		lx_os_unlock();
 		/* (a timer that a part of the driver not built yet would have given its function has none) */
 		if (due != NULL && due->function_415 != NULL) {
 			due->function_415(due);
+		}
+		if (due != NULL) {
+			lx_os_lock();
+			running = NULL;
+			lx_os_wakeup(&running);
+			lx_os_unlock();
 		}
 		if (work != NULL) {
 			linux_queue_work_on(0, queue, &work->work);
@@ -301,6 +310,10 @@ linux_queue_delayed_work_on(int cpu, struct workqueue_struct *wq, struct delayed
 		return (linux_queue_work_on(cpu, wq, &dwork->work));
 	}
 	lx_os_lock();
+	if (frozen) {
+		lx_os_unlock();
+		return (false);
+	}
 	for (unsigned i = 0; i < nitems(later); i++) {
 		if (later[i].work == dwork) {
 			lx_os_unlock();
@@ -339,18 +352,30 @@ linux_cancel_delayed_work(struct delayed_work *dwork)
 	return (waited);
 }
 
-/* (A timer's function that is running on the ticker's thread at this moment is not waited for.) */
+/*
+ * A timer's function running on the ticker's thread at this moment is waited for (a second at most: called from that
+ * function itself, it would wait for ever), and the timer taken off again if that function armed it anew -- as
+ * htt_rx.c's refill does when it fails. Until 24 November it was not: the driver, taken down at the run's end with the
+ * hotspot's traffic still refilling, freed what a timer re-armed behind its back pointed into, and the ticker called
+ * a function out of freed memory (r282's panic, ticker()).
+ */
 int
 timer_delete_sync(struct timer_list *timer)
 {
 	int was = 0;
 
 	lx_os_lock();
-	for (unsigned i = 0; i < nitems(armed); i++) {
-		if (armed[i] == timer) {
-			armed[i] = NULL;
-			was = 1;
+	for (unsigned waits = 0; ; waits++) {
+		for (unsigned i = 0; i < nitems(armed); i++) {
+			if (armed[i] == timer) {
+				armed[i] = NULL;
+				was = 1;
+			}
 		}
+		if (running != timer || waits >= 1000) {
+			break;
+		}
+		(void)lx_os_sleep(&running, 1000000ull);
 	}
 	lx_os_unlock();
 	return (was);
@@ -372,12 +397,35 @@ callout_init(struct callout *c, int mpsafe)
 	bzero(c, sizeof(*c));
 }
 
+/*
+ * The driver about to be taken down for good (lx_stop(), at a run's end): no timer fires and no delayed work is queued
+ * from here on, none can be armed again, and one running now is waited for. timer_delete_sync() before a free is not
+ * enough here: the rings' thread still receives while the driver comes down, and htt_rx.c's refill arms its timer
+ * again behind the delete -- r287's panic, the ticker calling into what the removal had freed.
+ */
+void
+lx_timers_stop(void)
+{
+	lx_os_lock();
+	frozen = 1;
+	bzero(armed, sizeof(armed));
+	bzero(later, sizeof(later));
+	for (unsigned waits = 0; running != NULL && waits < 1000; waits++) {
+		(void)lx_os_sleep(&running, 1000000ull);
+	}
+	lx_os_unlock();
+}
+
 int
 mod_timer(struct timer_list *timer, unsigned long expires)
 {
 	int was = 0, slot = -1;
 
 	lx_os_lock();
+	if (frozen) {
+		lx_os_unlock();
+		return (0);
+	}
 	for (unsigned i = 0; i < nitems(armed); i++) {
 		if (armed[i] == timer) {
 			was = 1;

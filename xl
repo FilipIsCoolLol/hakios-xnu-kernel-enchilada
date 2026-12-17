@@ -213,6 +213,9 @@ run() { # run <oem command> <label>
 		# A run about Wi-Fi is given the radio's own address, which is this phone's and so is kept in a
 		# file that is not in the repository: fw-wifi/mac, one line, six bytes in hexadecimal with colons.
 		local args=${XL_CMDLINE--v}
+		if [ "${DEVICE:-}" = enchilada ]; then
+			args=$(python3 tools/enchilada-bootargs.py "$args") || return 1
+		fi
 		# Direct xl runs do not pass through tools/hakios-config.py. Keep the SDM845 timer
 		# correction from the Enchilada configuration present in those runs too.
 		if [ "${DEVICE:-}" = enchilada ]; then
@@ -221,8 +224,16 @@ run() { # run <oem command> <label>
 			*) args="$args armcpu-timer-intid=19" ;;
 			esac
 		fi
+        # Snapshot saves use the existing return handshake. A whole writable prefix can
+        # take longer than the old raw-store default of 20 seconds on slow UFS.
+        if [[ ( " $args " == *" root_apfs="* && " $args " == *" var_hfs="* ) || " $args " == *" enchilada_ufs_boot=1 "* ]]; then
+            case " $args " in
+            *" var_save_ms="*) ;;
+            *) args="$args var_save_ms=120000" ;;
+            esac
+        fi
 		case " $args " in
-		*" wifi="*|*" wifi_step="*) [ -s fw-wifi/mac ] && args="$args wifi_mac=$(tr -d ' \n\r' < fw-wifi/mac)" ;;
+		*" wifi="*|*" wifi_step="*|*" enchilada_wifi=1 "*) [ -s fw-wifi/mac ] && args="$args wifi_mac=$(tr -d ' \n\r' < fw-wifi/mac)" ;;
 		esac
 		xnuloader/mkpayload.py -o run-payload.bin kernel=$K ${rd:+ramdisk=$rd} --cmdline "loader_return_after=${XL_SECS:-8} epoch=$(date +%s) sb_delay=${XL_SB_DELAY:-8} $args" >/dev/null || return 1
 		FB_TIMEOUT=30 fb stage run-payload.bin | grep -q OKAY || { echo "xl: upload failed"; return 1; }

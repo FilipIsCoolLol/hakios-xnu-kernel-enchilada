@@ -53,25 +53,49 @@ class Failure(Exception):
 
 
 def device(adb, command, binary=False):
-    """Run `command` as root on the phone; its output, or a Failure."""
-    r = subprocess.run(adb + ["exec-out", "su", "-c", command], capture_output=True)
+    """Run command with root; use TWRP's already-root ADB shell when available."""
+    probe = subprocess.run(adb + ["exec-out", "id", "-u"], capture_output=True)
+    uid = probe.stdout.decode(errors="replace").strip()
+    if probe.returncode == 0 and uid == "0":
+        remote = adb + ["exec-out", "sh", "-c", command]
+    else:
+        remote = adb + ["exec-out", "su", "-c", command]
+    r = subprocess.run(remote, capture_output=True)
     if r.returncode != 0:
-        raise Failure("on the phone `%s` failed (%d): %s" % (command, r.returncode, r.stderr.decode(errors="replace").strip()[:200]))
+        raise Failure("on the phone `%s` failed (%d): %s" %
+                      (command, r.returncode, r.stderr.decode(errors="replace").strip()[:200]))
     return r.stdout if binary else r.stdout.decode(errors="replace")
 
 
 def by_name(adb):
-    """{partition name: block device} from /dev/block/by-name, resolved to the device the link points at."""
-    out = device(adb, "ls -l /dev/block/by-name")
-    parts = {}
-    for line in out.splitlines():
-        m = re.search(r"\s(\S+) -> (/dev/block/\S+)\s*$", line.strip())
-        if m:
-            parts[m.group(1)] = m.group(2)
-    if not parts:
-        raise Failure("the phone shows no partitions under /dev/block/by-name (is the shell root? `adb shell su -c id`)")
-    return parts
-
+    """{partition name: block device}; support both Android and OnePlus recovery paths."""
+    failures = []
+    for directory in ("/dev/block/bootdevice/by-name", "/dev/block/by-name"):
+        # Resolve each entry instead of depending on ls -l formatting. TWRP on
+        # enchilada commonly exposes the links through bootdevice/by-name.
+        command = (
+            'if [ -d "{d}" ]; then '
+            'for p in "{d}"/*; do [ -e "$p" ] || continue; '
+            'n=${{p##*/}}; t=$(readlink -f "$p" 2>/dev/null); '
+            '[ -n "$t" ] || t="$p"; printf "%s -> %s\\n" "$n" "$t"; '
+            'done; fi'
+        ).format(d=directory)
+        try:
+            out = device(adb, command)
+        except Failure as e:
+            failures.append(str(e))
+            continue
+        parts = {}
+        for line in out.splitlines():
+            m = re.match(r"^\s*(\S+)\s+->\s+(\S+)\s*$", line)
+            if m and m.group(2).startswith("/dev/block/"):
+                parts[m.group(1)] = m.group(2)
+        if parts:
+            print("backup-partitions: found %d partition links in %s" % (len(parts), directory))
+            return parts
+    detail = ("; command errors: " + " | ".join(failures)) if failures else ""
+    raise Failure("no block-device links found in /dev/block/bootdevice/by-name or /dev/block/by-name%s; "
+                  "check `adb shell id -u` and list both directories" % detail)
 
 def size_of(adb, node):
     out = device(adb, "blockdev --getsize64 %s" % node).strip()
@@ -98,21 +122,24 @@ def copy_one(adb, node, path, size, skip=None, count=None):
         cmd = "dd if=%s bs=1048576 2>/dev/null" % node
     else:
         cmd = "dd if=%s bs=%d skip=%d count=%d 2>/dev/null" % (node, BLOCK, skip, count)
+
     h = hashlib.sha256()
     total = 0
-    with subprocess.Popen(adb + ["exec-out", "su", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p, open(path, "wb") as out:
+    remote = adb + ["exec-out", "sh", "-c", cmd]
+
+    with subprocess.Popen(remote, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p, open(path, "wb") as out:
         for chunk in iter(lambda: p.stdout.read(1 << 20), b""):
             out.write(chunk)
             h.update(chunk)
             total += len(chunk)
         p.wait()
         err = p.stderr.read().decode(errors="replace").strip()
+
     if p.returncode != 0:
         raise Failure("reading %s failed (%d): %s" % (node, p.returncode, err[:200]))
     if total != size:
         raise Failure("%s: %d bytes arrived, %d were expected" % (node, total, size))
     return h.hexdigest()
-
 
 def proven_copy(adb, node, path, size, skip=None, count=None):
     """A copy that three hashes agree on (the phone's before, the host's, the phone's after), or a Failure."""

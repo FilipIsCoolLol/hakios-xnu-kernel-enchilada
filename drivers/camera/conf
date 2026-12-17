@@ -10,3 +10,7 @@ driver CAMERA
 driver TORCH
 	file    bsd/dev/hakios.torch.c
 	help    the flashlight: the flash LED module of the PM8350C (torch=1); it stays off while the battery is too warm
+
+driver ENCHILADA_TORCH
+	file    bsd/dev/hakios.enchilada_torch.c
+	help    OnePlus 6 PMI8998 flash LED v2: torch=1 probes, torch=2 briefly lights, torch=3 serves iOS

@@ -1222,7 +1222,7 @@ to_memory(vm_offset_t start, vm_size_t size)
 	settle();
 }
 
-#define SPACE_TABLES            1024            /* 2 GB of addresses, were they all in use */
+#define SPACE_TABLES            4096            /* metadata for the full existing 32-bit GPU VA aperture */
 
 struct gpu_space {
 	const char *name;
@@ -3196,7 +3196,8 @@ uint32_t gpu_log;                       /* boot-arg gpu_log=1: a line for every 
 extern void hakios_tl(const char *format, ...) __printflike(1, 2);
 static struct {
 	uint64_t start, size;
-} gpu_free[1024];                       /* the addresses not in use, in order */
+/* 64 KiB allocation units: alternating occupied/free units are the worst case. */
+} gpu_free[(GPU_ADDRESSES_SIZE / 0x10000ull) / 2 + 1];
 static unsigned gpu_free_count;
 
 extern void HakiosGPUStart(void);

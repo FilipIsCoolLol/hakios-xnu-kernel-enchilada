@@ -34,6 +34,7 @@
 #include <kern/kalloc.h>
 #include <kern/locks.h>
 #include <libkern/libkern.h>
+#include <pexpert/pexpert.h>
 #include <sys/errno.h>
 #include <sys/kern_event.h>
 #include <sys/kernel.h>
@@ -132,6 +133,8 @@ struct apple80211_scan_request {
 	uint8_t names[10][56];
 	uint32_t short_ssid, unused_3;
 };
+
+#define NOISE_FLOOR             (-95)   /* dBm: ath10k's default, the firmware gives none here */
 
 /* SCAN_RESULT (11) and CURRENT_NETWORK (103): 1164 bytes */
 struct apple80211_scan_result {
@@ -258,7 +261,15 @@ give_network(const struct apple80211req *request, const struct hakios_sta_bss *b
 	bzero(result, sizeof(*result));
 	result->version = 1;
 	channel_fill(&result->channel, bss->frequency, 0);
+	/*
+	 * The noise floor as ath10k itself takes it when the firmware does not say (ATH10K_DEFAULT_NOISE_FLOOR), and the
+	 * signal-to-noise ratio from it. Left 0, CoreWiFi's auto-join turned every known network away as "Below minimum RSSI
+	 * threshold" (r159: dilk2 at -68 dBm, a hotspot at -74), and a network joined before was never joined again.
+	 */
 	result->rssi = bss->rssi;
+	result->noise_known = 1;
+	result->noise = NOISE_FLOOR;
+	result->snr = bss->rssi > NOISE_FLOOR ? (int16_t)(bss->rssi - NOISE_FLOOR) : 0;
 	result->beacon_interval = bss->beacon_interval;
 	result->capability = bss->capability;
 	memcpy(result->bssid, bss->bssid, sizeof(result->bssid));
@@ -314,11 +325,35 @@ get(struct apple80211req *request)
 		}
 		return give(request, bits, sizeof(bits));
 	}
-	case 19: {                              /* the radio's power: one radio. Until the driver is up it counts as on: it */
-		struct {                        /* is being brought up, and Darwin asks this once, early */
-			uint32_t version, radios, state[4];
-		} answer = { .version = 1, .radios = 1, .state = { !hakios_sta_present() || hakios_sta_powered() } };
+	case 106: {                             /* RSSI_BOUNDS: the weakest and strongest it reports, and auto-join's floor */
+		/*
+		 * wifid reads this once, as the interface is bound (Apple80211CopyValue: RSSI_MIN, RSSI_MAX, RSSI_THRESHOLD; "Device
+		 * RSSI bounds (%ld, %ld) with treshold (%ld)"), and auto-join turns away every network weaker than the threshold.
+		 * Refused, all three stayed 0: r159 and r160 found the known networks (-62 to -74 dBm) and joined none of them, each
+		 * "Below minimum RSSI threshold". -80 dBm is a phone's usual floor; the three differ so that the log shows their order.
+		 */
+		struct {
+			uint32_t version;
+			int32_t minimum, maximum, threshold;
+		} answer = { .version = 1, .minimum = -90, .maximum = -20, .threshold = -80 };
 
+		return give(request, &answer, sizeof(answer));
+	}
+	case 19: {                              /* the radio's power: one radio */
+		/*
+		 * Off until the driver is up (wifi_power_early=1: on, as it was). Counted as on before, wifid ran its auto-join at
+		 * once, found no channels yet and gave up (the 6T, r157: nine "FAILED to get supported channels" before the radio's
+		 * interface was there, none after); and the power event when the radio did come up changed nothing in its eyes, so
+		 * a network joined in an earlier boot was never joined again. Off, then on with that event: wifid sees the radio
+		 * power up, as an iPhone's does, and joins what it knows.
+		 */
+		struct {
+			uint32_t version, radios, state[4];
+		} answer = { .version = 1, .radios = 1 };
+		uint32_t early = 0;
+
+		(void)PE_parse_boot_argn("wifi_power_early", &early, sizeof(early));
+		answer.state[0] = hakios_sta_present() ? hakios_sta_powered() : early != 0;
 		return give(request, &answer, sizeof(answer));
 	}
 	case 15:                                /* the mode: a station (APPLE80211_M_STA) */
@@ -429,6 +464,16 @@ get(struct apple80211req *request)
 			int32_t each[4], all, each_ext[4], all_ext;
 		} answer = { .version = 1, .radios = 1, .each = { state->bss.rssi }, .all = state->bss.rssi,
 			     .each_ext = { state->bss.rssi }, .all_ext = state->bss.rssi };
+
+		error = state->phase != HAKIOS_STA_JOINED ? ENXIO : give(request, &answer, sizeof(answer));
+		break;
+	}
+	case 17: {                              /* the noise it is heard over: as RSSI's answer, the floor ath10k assumes */
+		struct {
+			uint32_t version, radios, unit;
+			int32_t each[4], all, each_ext[4], all_ext;
+		} answer = { .version = 1, .radios = 1, .each = { NOISE_FLOOR }, .all = NOISE_FLOOR,
+			     .each_ext = { NOISE_FLOOR }, .all_ext = NOISE_FLOOR };
 
 		error = state->phase != HAKIOS_STA_JOINED ? ENXIO : give(request, &answer, sizeof(answer));
 		break;
@@ -648,6 +693,8 @@ hakios_apple80211_event(enum hakios_sta_event event, int status)
 		if (state != NULL) {
 			hakios_sta_state(state);
 			link.rssi = status == 1 ? state->bss.rssi : 0;
+			link.noise = (uint16_t)NOISE_FLOOR;
+			link.snr = status == 1 && state->bss.rssi > NOISE_FLOOR ? (uint16_t)(state->bss.rssi - NOISE_FLOOR) : 0;
 			kfree_data(state, sizeof(*state));
 		}
 		post(EVENT_SSID_CHANGED, NULL, 0);
@@ -725,9 +772,11 @@ hakios_apple80211_ioctl(u_long command, void *data)
 	proc_selfname(who, sizeof(who));
 	error = is_set ? set(request, what, sizeof(what)) : get(request);
 	note(request, is_set, error);
-	/* (a request that is repeated for ever is said a few hundred times) */
-	if (said < 800) {
-		said++;
+	/* Keep recording join attempts after the general ioctl log reaches its
+	 * limit. Otherwise a failed manual join later in the session is invisible.
+	 * set_join deliberately reports lengths and cipher identifiers only. */
+	if ((is_set && request->req_type == 20) || said < 800) {
+		if (said < 800) said++;
 		printf("apple80211: %s %s %d (%s), value %d, %u bytes%s: %s", who, is_set ? "sets" : "gets", request->req_type,
 		    type_name(request->req_type), request->req_val, request->req_len, what, error == 0 ? "answered\n" : error ==
 		    EOPNOTSUPP ? "REFUSED\n" : "");

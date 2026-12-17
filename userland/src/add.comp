@@ -1,0 +1,11 @@
+#version 450
+/* The smallest whole compute round: each invocation adds its index to the input
+ * word and writes the output word. 256 invocations over 256 words. */
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) restrict readonly buffer InBuf  { uint in_data[]; };
+layout(std430, set = 0, binding = 1) restrict writeonly buffer OutBuf { uint out_data[]; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    out_data[i] = in_data[i] + i;
+}

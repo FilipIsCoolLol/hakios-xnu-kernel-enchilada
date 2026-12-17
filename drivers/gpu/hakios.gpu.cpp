@@ -173,6 +173,8 @@ struct hakios_show {
 
 #define GPU_BUFFERS             8192            /* a client's, at most */
 #define GPU_BUFFER_MAX          (256u << 20)
+/* HAKIOS_GPU_MEMORY_V1: GEM allocations only. Keep the existing import and show bounds. */
+#define GPU_GEM_BUFFER_MAX      (512uLL << 20)
 #define GPU_SUBMIT_CMDS         128
 #define GPU_SUBMIT_BOS          8192
 #define GPU_PATIENCE_MS         5000            /* for a buffer or a submission that somebody waits for without a limit */
@@ -635,21 +637,37 @@ HakiosGPUUserClient::newBuffer(IOMemoryDescriptor * memory, uint64_t from, uint6
 			break;
 		}
 	}
-	if (b == NULL || (b->address = hakios_gpu_address(size)) == 0) {
-		IOLog("HakiosGPU: no %s left for a buffer of %llu bytes\n", b ? "addresses" : "handles", size);
+	if (b == NULL) {
+		IOLog("HakiosGPU: handles exhausted: request=%llu live=%u\n", size, fBufferCount);
 		return NULL;
 	}
+	b->address = hakios_gpu_address(size);
+	if (b->address == 0) {
+		/* Only completed/dead buffers are reclaimed; never force an active fence. */
+		reap();
+		for (uint32_t i = 0; i < GPU_KEPT; i++)
+			dropKept(&fKept[i]);
+		b->address = hakios_gpu_address(size);
+	}
+	if (b->address == 0) {
+		IOLog("HakiosGPU: VA exhausted: request=%llu live=%u bytes=%llu kept=%llu deferred=%u\n",
+		    size, fBufferCount, fBufferBytes, fKeptBytes, fLeftCount);
+		return NULL;
+	}
+	uint64_t mapped_bytes = 0;
 	for (uint64_t offset = 0; offset < size && mapped; offset += 4096) {
 		IOByteCount length = 0;
 		addr64_t phys = memory->getPhysicalSegment(from + offset, &length, kIOMemoryMapperNone);
-
 		mapped = phys != 0 && hakios_gpu_map(b->address + offset, phys, flags & MSM_BO_GPU_READONLY);
+		if (mapped) mapped_bytes += 4096;
 	}
 	hakios_gpu_mapped();
 	if (!mapped) {
-		hakios_gpu_unmap(b->address, size);
+		/* Do not allocate page tables by unmapping the never-mapped suffix. */
+		if (mapped_bytes != 0) hakios_gpu_unmap(b->address, mapped_bytes);
 		hakios_gpu_address_free(b->address, size);
-		IOLog("HakiosGPU: a buffer of %llu bytes cannot be entered into the GPU's address space\n", size);
+		IOLog("HakiosGPU: map failed: request=%llu mapped=%llu live=%u bytes=%llu\n",
+		    size, mapped_bytes, fBufferCount, fBufferBytes);
 		return NULL;
 	}
 	b->size = size;
@@ -720,11 +738,18 @@ HakiosGPUUserClient::keep(IOMemoryDescriptor * memory, uint8_t * kernel, uint64_
 IOReturn
 HakiosGPUUserClient::gemNew(struct msm_gem_new * request)
 {
-	uint64_t size = round_page_64(request->size), began = mach_absolute_time();
+	uint64_t size, began = mach_absolute_time();
 	struct gpu_buffer * b;
 	IOBufferMemoryDescriptor * memory;
 
-	if (size == 0 || size > GPU_BUFFER_MAX) {
+	/* Check before rounding, so a wrapping request cannot become a small allocation. */
+	if (request->size == 0 || request->size > GPU_GEM_BUFFER_MAX) {
+		IOLog("HakiosGPU: GEM size rejected: %llu bytes (limit %llu)\n", request->size,
+		    (uint64_t)GPU_GEM_BUFFER_MAX);
+		return kIOReturnBadArgument;
+	}
+	size = round_page_64(request->size);
+	if (size == 0 || size > GPU_GEM_BUFFER_MAX) {
 		return kIOReturnBadArgument;
 	}
 	/* one kept of this size and kind, if there is one (the one kept last: likeliest still in the caches' way) */
@@ -774,9 +799,19 @@ HakiosGPUUserClient::gemNew(struct msm_gem_new * request)
 	memory = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared |
 	    (gGPUCached ? 0 : kIOMapWriteCombineCache), (vm_size_t) size, PAGE_SIZE);
 	if (memory == NULL) {
-		IOLog("HakiosGPU: no memory for a buffer of %llu bytes (%u buffers, %llu MB with this client)\n", size, fBufferCount,
-		    fBufferBytes >> 20);
-		return kIOReturnNoMemory;
+		/* Like MSM's reclaim path, discard only idle cached allocations, then retry once. */
+		IOLockLock(gGPULock);
+		reap();
+		for (uint32_t i = 0; i < GPU_KEPT; i++)
+			dropKept(&fKept[i]);
+		IOLockUnlock(gGPULock);
+		memory = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task,
+		    kIODirectionInOut | kIOMemoryKernelUserShared |
+		    (gGPUCached ? 0 : kIOMapWriteCombineCache), (vm_size_t)size, PAGE_SIZE);
+		if (memory == NULL) {
+			IOLog("HakiosGPU: backing allocation failed after reclaim: %llu bytes\n", size);
+			return kIOReturnNoMemory;
+		}
 	}
 	if (gGPUCached) {
 		hakios_gpu_to_memory(memory->getBytesNoCopy(), size);
