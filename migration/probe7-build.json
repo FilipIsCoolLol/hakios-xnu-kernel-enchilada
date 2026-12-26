@@ -1,0 +1,3916 @@
+{
+  "objects": [
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/gssd_mach.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lockd_mach.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kextd_mach.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/KUNCUserNotifications.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kern_stackshot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/testpoints.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_test_stackshot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp_udp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp_core.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/user_core.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_buffer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_disk.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_lz4.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_net.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_progress_notify.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_shmem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_zlib.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/out_memory_backing_aware_buffer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/processor_core.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp_serial.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_entry.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_eventlink.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_hash.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_importance.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_kmsg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_mqueue.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_notify.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_object.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_port.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_pset.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_right.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_space.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_service_port.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_voucher.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_debug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_kernelrpc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_msg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_port.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/affinity.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ast.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/backtrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/btlog.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/build_config.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/clock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/clock_oldops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/coalition.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/compact_id.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/core_analytics.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/counter_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/debug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ext_paniclog.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/energy_perf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exception.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exception_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_aoe.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_boot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_conclave.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_driverkit.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_frame_mint.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_inspection.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_memory.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_panic.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_resource.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_sensor.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_shared_memory.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_storage.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_upcalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exclaves_xnuproxy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/extmod_statistics.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/host.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/host_notify.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_clock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_host.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_kobject.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_mig.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_misc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ipc_tt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kalloc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kern_apfs_reflock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ktrace_background_notify.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ledger.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lock_group.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lock_mtx.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lock_ptr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lock_rw_old.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lock_rw.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lock_ticket.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/locks.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mk_sp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mk_timer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mpsc_ring.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mpsc_queue.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/page_decrypt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/printf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/priority.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/processor.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/recount.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/restartable.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_average.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_amp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_amp_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_clutch.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_dualq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_prim.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sched_rt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sfi.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/smr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/stack.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/static_if_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sync_sema.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/syscall_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/syscall_sw.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sysdiagnose.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task_ref.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/test_lock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/test_mpsc_queue.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_act.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_call.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_group.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_test_context.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/timeout.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/timer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/timer_call.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/turnstile.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ux_handler.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/waitq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/work_interval.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/workload_config.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/zalloc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/zalloc_bounds.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bsd_kern.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/remote_time.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/memset_s.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task_ident.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/socd_client.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/iotrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/clock_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/clock_reply_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exc_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/exc_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_eventlink_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/host_priv_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ktrace_background_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_exc_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_exc_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_host_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_notify_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_port_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_vm_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_voucher_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/memory_entry_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/resource_notify_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/restartable_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/audit_triggers_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task_access_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/corpse.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kern_cdata.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kernel_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ktest.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ktest_accessor.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ktest_emit.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ktest_global.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ptrauth_data_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bitmap_test.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/test_thread_call.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vfp_state_test.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_parameter_validation_kern.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bcopy_test.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/telemetry_notification_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bank.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/atm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/coalition_notification_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sysdiagnose_notification_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vfs_nspace_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/iocompressionstats_notification_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/memory_error_notification_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/doubleagent_mig_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/processor_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/processor_set_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_act_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm32_map_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mach_test_upcall_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/analytics.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_sanitize_telemetry.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bsd_vm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_compressor.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_compressor_pager.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_compressor_backing_store.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_compressor_algorithms.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lz4.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_phantom_cache.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/device_vm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/memory_object.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_debug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_fault.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_kern.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_map.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_map_store.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_memory_entry.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_memtag.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_object.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_pageout.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_pmap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_purgeable.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_reclaim.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_resident.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_mteinfo.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_mte_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_shared_region.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_shared_region_pager.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_dyld_pager.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_swapfile_pager.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_upl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm32_user.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_sanitize.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_sanitize_error_compat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_entry_lock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_stackshot_utils.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_map_lock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_test_utils.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/iokit_rpc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/device_server.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/device_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kext_alloc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kmod.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/subrs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kperf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/action.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/callstack.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pet.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/thread_samplers.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/task_samplers.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/meminfo.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kptimer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdebug_trigger.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lazy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kpc_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/serial_general.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/serial_console.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/video_scroll.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/video_console.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/telemetry.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/trap_telemetry.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bootprofile.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cc_clear.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cc_cmp_safe.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cc_abort.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cc_try_abort.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cc_dit.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cccbc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccdrbg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccdrbg_nisthmac.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccdigest_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccdigest_update.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccgcm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccmode_gcm_gf_mult.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccmode_gcm_mult_h.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cchkdf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cchmac.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cchmac_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cchmac_update.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cchmac_final.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccdigest_final_64be.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha256_di.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha256_initial_state.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha256_K.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha256_ltc_compress.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha256_ltc_di.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha512_di.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha512_initial_state.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha512_K.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha512_ltc_compress.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ccsha512_ltc_di.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/prng_random.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/entropy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mc_digests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mc_provider.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mc_aes.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mc_chacha.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_apple_protect.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap_cs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap_data.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap_iommu.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap_misc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pmap_ppl_interface.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bsd_arm64.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machdep_call.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/WKdmDecompress_16k.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/WKdmCompress_16k.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/WKdmDecompress_4k.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/WKdmCompress_4k.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/WKdmData.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lz4_decode_arm64.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lz4_encode_arm64.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bcopy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/bzero.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/caches.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/caches_asm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/copyio.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cpu.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cpu_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cpuid.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/data.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/dbgwrap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_timer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm64_hypercall.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/io_map.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/loose_ends.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/locks_arm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/locore.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/iofilter_asm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/iofilter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/gxf_exceptions.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/lowmem_vectors.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sleh.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/start.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pinst.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cswitch.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_cpuid.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_routines_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_routines.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_routines_asm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_task.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_routines_apple.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pal_routines.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/preemption_disable.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/memcmp_zero.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/strnlen.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/strncmp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/model_dep.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/pcb.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/rtclock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/status.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/status_shared.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/commpage.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp_machdep.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kdp_vm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/platform_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/platform_tests_asm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/alternate_debugger.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/alternate_debugger_asm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/machine_remote_time.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/mte.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_mte_compress.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sme.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/static_if.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/sha256_compress_arm64.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/x86_64_compat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/counter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/kernelsupport.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/generic_arm64_support.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/loader_return.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/user_exception_trace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/gic_v3_irq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/psci_smp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/a64emu.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/prof.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/vm_bsd.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/cpu_idle.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ecc_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/ecc_logging.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/memory_error_logging.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nfs_syscalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/netboot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/lockprof.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/lockstat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace_ptss.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace_glue.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace_xoroshiro128_plus.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/blist.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fbt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fbt_blacklist.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sdt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sdt_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/systrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/profile_prvd.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fasttrap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/systrace_args.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/randomdev.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/memdev.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/munge.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/unix_startup.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/soc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/input.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/continuation-20261215/drivers.o",
+      "size": 20800,
+      "sha256": "506a161b8e2083dc74247c42f36d04ccf735032054fe16ec65c52a764e9725a0"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/enchilada_slpi845.o",
+      "size": 344256,
+      "sha256": "5d9893aa0b4bdc39a0e23e9cb0e900d39e875476d31d613124d4f06702cd8d6b"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/virtio_input.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/goodix.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bt_uart.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/bt_host.o",
+      "size": 200448,
+      "sha256": "15b9f3cc9654c588e197f774b54489082418cb249302a25fce7e1cffc23ec8bb"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bt_wcn6750.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hid.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/loc.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/ssc.o",
+      "size": 139464,
+      "sha256": "888f8527de0cc395d3970521f22cb0dc30c19a6d096492d5485d337c5fd937fd"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/fastrpc.o",
+      "size": 128416,
+      "sha256": "db9a584f62eb21b9f73e5b55d70bb48fced8bb85a96fabced16dc46c0406df7b"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fts.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ft5x06.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/enchilada_rmi4.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/enchilada_touch_events.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/enchilada_geni_i2c.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_touch.o",
+      "size": 89984,
+      "sha256": "36b24aee1cf6e353190a1fffcb247117f690d660edda24234984187c933ede59"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/enchilada_bq27xxx.o",
+      "size": 113696,
+      "sha256": "6b716f541337d9602e4b575dcab417404ccf3206b9dd7173f18d131fd0847603"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_bt3990.o",
+      "size": 142016,
+      "sha256": "c9fb377182e34c117d317389443850f30c24efb32378276eef738f9b66e1d440"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v3-20261215-135354/enchilada_bthci.o",
+      "size": 105936,
+      "sha256": "fd0234b1a435f3330e534449d9711ffa69ffc02ed6cf62ddf0a3ad9d802fb827"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v3-20261215-135354/enchilada_btsk.o",
+      "size": 140856,
+      "sha256": "545adeb3899948fffa408f1312745ce7659b552c2b390b91d3522d3095f6f6d5"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_mpss845.o",
+      "size": 842568,
+      "sha256": "6799e7ec2983ae213b72388f89c0e18e6cdeeb6d953fdfc38384c59871aee499"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_wifi3990.o",
+      "size": 27584,
+      "sha256": "f532808847c43ff810ac79bc88c5868f5cdfd2fb90ba441ebd9754ff4849cbab"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/enchilada_torch.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_dsibl.o",
+      "size": 49352,
+      "sha256": "2270fd5ded3063bc584854d44d962b66a92c0240196697ff77921966fb143867"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/probe3-20261225/enchilada_a630.o",
+      "size": 1313528,
+      "sha256": "880fbb205d6471b27606558a2a575f1e00128bc78ca6b14e5f5c7d84b843d7e6"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_adsp845.o",
+      "size": 548504,
+      "sha256": "658e127a4f7c94b3f27dc54291cd2c1e64ada8c05c5d69d9be392da301a4e432"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/enchilada_cpufreq_monitor.o",
+      "size": 76768,
+      "sha256": "2a1d33f5373c92625765dff3c1c3e4e2745d7f2e547d29e90e9f4cbe69e5f4a8"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cputop.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/buttons.o",
+      "size": 65496,
+      "sha256": "4be7a5b52ca32ed5ed154e5e351c1010fd81a277ed643458bf34975329919cfe"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/rtc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/battery.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/ufs.o",
+      "size": 227792,
+      "sha256": "c1cfc17e7db3b00f10d630945df95abe28aedaeba870196e67c9182c9b46871b"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ufshc.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/ufs-var-20261215-223843/net.o",
+      "size": 95016,
+      "sha256": "844b3be32fdbebbbcaf8d9e774818f37a098858594f500f6b37ea06c7b3884b9"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/virtio_net.o"
+    },
+    {
+      "path": "hakios-migration-build/ath10k-tkip-trial/apple80211.o",
+      "size": 94904,
+      "sha256": "7290f8370874ed7f0d7d3595ba73cefe2ae120bb14a886c53407a9b19c2d442c"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/cpufreq.o",
+      "size": 96192,
+      "sha256": "926420cb8142d7567e2bea025732a28fca68d82df2a84f05ba03fdb438858b26"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/scmi_perf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ddr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bench.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/adreno.o",
+      "size": 488024,
+      "sha256": "1aa45420c0cac72c76dfb8e7193bb3bede3310bb181bd14456c1b292f5b654d8"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/audio.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/virtio_sound.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/speaker.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/guard.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/haptics-pmi8998-v1-20261215-073255/haptic.o",
+      "size": 111168,
+      "sha256": "17f7370d0a96be297ca2e85270b7aa44ecdb4d3837e692ed8481469dc0782589"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v2-20261215-134049/haptic8998.o",
+      "size": 84032,
+      "sha256": "5f5043c2696b28c8d9837e35fa783fbbd1222705b3f5f828511801985889b10a"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/imu.o",
+      "size": 142032,
+      "sha256": "bdb3d4b90b4050191042da41792dbcab97337c20994ba6fb5ae5627a9fe7b968"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/torch.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/board.o",
+      "size": 55280,
+      "sha256": "47d4439ac845086c9706e745c5c7192f811cc23c72b2bfb69c29334daf4c971c"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/backlight.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/bootargs/thermal.o",
+      "size": 89008,
+      "sha256": "183617517a41bb892c580fbb921e7232c1edb2e908567e81fd3ff460c7364c34"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/camera.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mic.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/wifi.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/continuation-20261215/adsp.o",
+      "size": 434808,
+      "sha256": "8a45ba314d2c393e7063c3bff11b875998c57d48882e02594288a13b992e06ad"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/image.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/virtio_blk.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sparse.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sound.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/qmi.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/wlfw.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mpss.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ipa.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nas.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cell.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/lx.o",
+      "size": 73392,
+      "sha256": "ba1c5efc71251cfc9404ac29a21ee85797217b1681cb75250dea1f1b3a0f9704"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sta.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_check.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/crc32.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/random.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/scanc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/strsep.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bcd.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/memchr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/url_encode.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_attrlist.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_bio.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_cache.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_cluster.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_conf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_fslog.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_io_compression_stats.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_lookup.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_syscalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_support.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_utfconv.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_unicode.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_xattr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vnode_if.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_vfs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_fsevents.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_cprotect.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/doc_tombstone.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_disk_conditioner.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_exclave_fs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_exclave_fs_helper.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dead_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/devfs_fdesc_support.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fifo_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/spec_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/devfs_tree.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/devfs_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/devfs_vfsops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mockfs_fsnode.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mockfs_vfsops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mockfs_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_deflate.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_zbitmap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_lib.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_write.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_store.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_vfsops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_node.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_w.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_bt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_fsw.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/apfs_rw.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ramfs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTree.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeAllocate.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeMiscOps.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeNodeOps.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeNodeReserve.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeScanner.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeTreeOps.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/BTreeWrapper.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/CatalogUtilities.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/FileExtentMapping.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/FileIDsServices.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/MacOSStubs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/UnicodeWrappers.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/VolumeAllocation.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_attrlist.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_btreeio.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_builtin.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_catalog.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_chash.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_cnode.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_cprotect.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_endian.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_extents.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_fsinfo.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_hotfiles.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_journal.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_link.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_lookup.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_notification.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_quota.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_readwrite.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_resize.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_search.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_vfsops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_vfsutils.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hfs_xattr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/rangelist.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/routefs_ops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/decmpfs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/net_stubs.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/bpf.o",
+      "size": 318792,
+      "sha256": "723a604dcec6ae997ef3285b88f5aa9130bcd1c34a8d3cd0fdde1662ff154ec9"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/bpf_filter.o",
+      "size": 107400,
+      "sha256": "68bfb01b8b856fdea9c1dcaefa7214b79cd1782a23db3aac366a3132a5326dd9"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if_bridge.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/init.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/dlil.o",
+      "size": 622576,
+      "sha256": "c57d97305e6be9854d4c88224569c49d04cb72742a4480b3c73440ae0221fe30"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dlil_ctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dlil_input.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dlil_output.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dlil_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/dlil_sysctl.o",
+      "size": 218424,
+      "sha256": "e5627cc6c61064e50e12b9839c5609377cc2a7295dea52850b2524d994ebf505"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ether_if_module.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ether_inet_pr_module.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ether_inet6_pr_module.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if_loop.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if_mib.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/if_fake.o",
+      "size": 405968,
+      "sha256": "e19b431018398004f5e8d69743e1a777a8e9a887d3f7d5f777c8bfbf045c2f36"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/if_headless.o",
+      "size": 220384,
+      "sha256": "b280acc60837821e2d6b760114203626e130d83c6e9696c86ce44dcab0526c0e"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/if_redirect.o",
+      "size": 265952,
+      "sha256": "29940b61a35ef36118ac66ad3134bbb9d92d8d44b87196e6c3b1eaebe36338c9"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/multicast_list.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ndrv.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/radix.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/raw_cb.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/raw_usrreq.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/route.o",
+      "size": 375064,
+      "sha256": "131dd55938bc530e7bc72e3a883b2628afa9379f03e2f662b258320b964c6b82"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/rtsock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/netsrc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ntstat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/net_perf.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/if_ports_used.o",
+      "size": 286976,
+      "sha256": "45153ce5c442e929f9fc2cb461846ed2ea71d1a42990e7282770bf7cb24bd643"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if_low_power_mode.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/kpi_interface.o",
+      "size": 343392,
+      "sha256": "ac070ea9f60086e54ce3e0e6ca7c7756ee2140fdfe5136f2ca45055436da2aec"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_protocol.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_interfacefilter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/net_str_id.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/if_utun.o",
+      "size": 348048,
+      "sha256": "d6180b45555d49bad9f396e511111b74cb1d3c4ac4ce075d9c8a6e9795bc3055"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/if_ipsec.o",
+      "size": 370696,
+      "sha256": "91f9d0eea3fe0b3a417ca57160105cbc3d34c3bd26afceab859b58c0b4ca3bc3"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/necp.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/necp_client.o",
+      "size": 1042352,
+      "sha256": "7103b477249aa8c271f7ad01ef20bd8d7cd05cac25a44f2533116666f1d79d4e"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/network_agent.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bloom_filter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/trie_utility.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if_pflog.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nat464_utils.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_if.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_ioctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_norm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_osfp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_pbuf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_ruleset.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pf_table.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/iptap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pktap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/droptap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/if_llreach.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flowhash.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/siphash.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flowadv.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/content_filter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/content_filter_crypto.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/packet_mangler.o",
+      "size": 118840,
+      "sha256": "91ad9dd6e0d07b045e8f28e6e9b4a28a0b2027716ab2a5402a4b1133be5b48bf"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nwk_wq.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skmem_sysctl.o",
+      "size": 34344,
+      "sha256": "96cb3b12e9277a7133af637f9f5d4c38c4b05cfb63279da9c7c3436fba68ace1"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/restricted_in_port.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kctl_test.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/net_thread_marks.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/classq.o",
+      "size": 107640,
+      "sha256": "b98cbe61a8c5f13697750d4ba07ede8cb2b7197d20bf6fe4c3f32a6d4f5cb9a7"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/classq_subr.o",
+      "size": 183536,
+      "sha256": "620b132317c0c078e37524080620a985c35b233f954ff6e595b567d80ef85fcb"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/classq_util.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/classq_fq_codel.o",
+      "size": 164560,
+      "sha256": "e2e680e4c6d1a08f67f6dce15f215c951b043137658caf624bdf9bb2420944a7"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/pktsched.o",
+      "size": 147816,
+      "sha256": "46ca26b0550e3608b74a618fb653922e55bb3593045c1242ac8cec61bea33dfc"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pktsched_fq_codel.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/pktsched_netem.o",
+      "size": 164400,
+      "sha256": "3959e281a8932a1adb3626e4a0a196491f3563b57887fa0d79c1cdef13c0236c"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pktsched_ops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_aop.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/cpu_in_cksum_gen.o",
+      "size": 4352,
+      "sha256": "96a55fb15b92504c3afb9107be25deb9e798134dbb2f2b46f61e568d7777768f"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_cksum.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/igmp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dhcp_options.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_arp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_mcast.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_pcb.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_pcblist.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_proto.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_rmx.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_stat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in_tclass.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_dummynet.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_icmp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_id.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_input.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_output.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/inp_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/raw_ip.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_cache.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_input.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_output.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_sack.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_timer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_usrreq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_cc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_newreno.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_cubic.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_prague.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_pacing.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cbrtf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_ledbat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_rledbat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_rack.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_syncookie.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_sysctls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tcp_ccdbg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/udp_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/udp_usrreq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_ecn.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip_encap.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_ipfilter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_divert.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mp_proto.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mp_pcb.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mptcp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mptcp_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mptcp_usrreq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mptcp_opt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mptcp_timer.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ah_core.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ah_input.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ah_output.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/esp_core.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/esp_input.o",
+      "size": 211008,
+      "sha256": "1071749253b37400f39d5da881292d6b6442cf841c485c7b9e60e3550b11198b"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/esp_output.o",
+      "size": 152032,
+      "sha256": "96d03b4e0d94ac16ee3866cf6fe1fce06fee13bce717d13e1f116d96c229ca7b"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/esp_rijndael.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/esp_chachapoly.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/ipsec.o",
+      "size": 353928,
+      "sha256": "12fffeac7c3f7e4db2e2af99b6b90b2b89aeb5612372b5a719c1f92a33e22b78"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ipsec_pwr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dest6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/frag6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/icmp6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_cga.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_cksum.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip6_forward.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_ifattach.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip6_input.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip6_output.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_src.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_mcast.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_pcb.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_proto.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/in6_rmx.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mld6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nd6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nd6_nbr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nd6_prproxy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nd6_rtr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nd6_rti.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nd6_send.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/raw_ip6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/route6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/scope6.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/udp6_output.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/udp6_usrreq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ip6_id.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/key.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/key_debug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/keysock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/keydb.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/multi_layer_pkt_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/entropy_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/audit_session.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/audit_syscalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pthread_shims.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pthread_kext_static.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pthread_priority.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pthread_workqueue.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/bsd_init.o",
+      "size": 185224,
+      "sha256": "4db72f775d82ff341b0c7a2df63efc2b843220a638dcd62789ea7cc9c4c0c08f"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/init_sysent.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kdebug_common.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kdebug_triage.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kdebug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_acct.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_aio.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_authorization.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_backtrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_clock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_core.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_credential.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_crossarch.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_cs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_debug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_symfile.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/continuation-20261215/kern_descrip.o",
+      "size": 333472,
+      "sha256": "6d080d41b54fb11a76fe786157a094eb528499f8bcf48b60eca77cb48c88c772"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_guarded.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_minimac.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_event.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_control.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exec.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exit.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_ktrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_lockf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_fork.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_malloc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_mman.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_persona.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_physio.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_priv.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_proc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_prot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_resource.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_shutdown.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_sig.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_synch.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_newsysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_memorystatus.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_memorystatus_freeze.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_memorystatus_notify.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_memorystatus_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_mib.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_mbuf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_sfi.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_time.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_trustcache.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_codesigning.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/txm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ppl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/xnu.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_xxx.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/lockdown_mode.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mach_process.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mem_acct.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/stackshot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/subr_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/subr_log_stream.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/subr_prf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/subr_sbuf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/subr_xxx.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/counter_test.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_ecc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_eventlink.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_generic.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_pipe.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_record_event.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_sched.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_socket.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_domain.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_coalition.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_persona.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_ulock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_work_interval.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/syscalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_compat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_conf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_dev.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_ptmx.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_pty.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tty_tty.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/continuation-20261215/ubc_subr.o",
+      "size": 263968,
+      "sha256": "7327a21d9dad3ab3400a333cd35926ef1a7b4f2bc7c426db5441c08f20b37031"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_domain.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_mbuf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_mbuf2.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_proto.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_socket.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_socket2.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_syscalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/uipc_usrreq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vsock_domain.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sysv_ipc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sysv_shm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sysv_sem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sysv_msg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mach_fat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/mach_loader.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/posix_sem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/posix_shm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/qsort.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_socket.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kpi_socketfilter.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/proc_info.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/process_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_overrides.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/socket_info.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/subr_eventhandler.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_reason.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sys_recount.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tracker.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/socket_flows.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/hvg_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vnode_pager.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vm_unix.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dp_backing_file.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vm_compressor_backing_file.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_ecc.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_ntptime.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ux_exception.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/param.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ioconf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/imageboot.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kperfbsd.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/proc_uuid_policy.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/profile_runtime.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/profile_runtime_data.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bind_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bind_vfsops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bind_vnops.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/copyio_tests.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/pmap_test_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ptrauth_data_tests_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/stack_chk_tests_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/readonly_proc_tests_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/tree_tests_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sau_tests_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vm_parameter_validation_kern_bsd.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skywalk_stubs.o",
+      "size": 808,
+      "sha256": "1b7feae8df1ec64582c441e78d82a079f15641e17ae3e110f85ce6c7ada39b69"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/netns.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/protons.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flowidns.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skywalk.o",
+      "size": 178560,
+      "sha256": "7ece9e108f000a9b020a6f02cb5b8a6ec6d433959324782d48878a45dca3c2d9"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skywalk_proc_info.o",
+      "size": 111616,
+      "sha256": "890a34c5e67105daf05f94fd5641ed01a4bcbec9f939a563b7f98b1d7f64fbf7"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skywalk_sysctl.o",
+      "size": 41544,
+      "sha256": "824084766d8293dbdadfb218e9c0ff2b2b5135fd5a05525875da55adaa70f0aa"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/channel.o",
+      "size": 303480,
+      "sha256": "99319f63031865cabe0d5376abadfdae4365278158adfc31bcd0c8681d7bed61"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/channel_kern.o",
+      "size": 186624,
+      "sha256": "b12a1bbaf7ae1c2a64d7eb4d7e2e6095cce458bfcb32aeb9c7598c06205b463f"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/channel_ring.o",
+      "size": 280896,
+      "sha256": "4e1e79e935460c92f3237417e0c79e038542a92e3617a1f217277af31d9d7bdb"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/kern_channel_event.o",
+      "size": 149944,
+      "sha256": "637422fc6891b9055b6bc72cc65509af0b632a855d841c695690b7d99bf3d89e"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/channel_syscalls.o",
+      "size": 212608,
+      "sha256": "a0036405a2685b222fa6901deb7e22be956315f21fbf019ea4d5325627158372"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cuckoo_hashtable.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cuckoo_hashtable_test.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/net_filter_event.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skmem.o",
+      "size": 63768,
+      "sha256": "469b0776e2239368e9d549dbc44ba997b403ea188759a604e9534d218b532bb8"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skmem_arena.o",
+      "size": 260456,
+      "sha256": "c75ca4cf9db0bb049ace417b3fa2f72feca24ba33cb6cc216b5e28d866c7a3ef"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skmem_cache.o",
+      "size": 157344,
+      "sha256": "0197a5cbff84da6760315a972278498991e664ab78873ebbfb612873f851e102"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skmem_region.o",
+      "size": 215176,
+      "sha256": "45182ac308cc36896bcb1b3cd0502277033a108fa94ab009886df24d5fd90f7a"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/skmem_slab.o",
+      "size": 59304,
+      "sha256": "5016f11feb61011a3c22caca76cf944cac305996dc45fd18d5fb82ada953df8b"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/skmem_test.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus.o",
+      "size": 419728,
+      "sha256": "80b6c4930deeb54f3be8f2aca978ddb7e7fc13f6d3b47cc9cb84478baf5c1282"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_adapter.o",
+      "size": 427896,
+      "sha256": "f970d0545dc2193fc18c6013719ad246e2114f9dfc9f966c7df31a03f3d97d2d"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_ioctl.o",
+      "size": 32328,
+      "sha256": "1f2343213561aa09f98d3e21fad9be061d6b46e15d4fc3cb04b58ffcf4e15961"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_kern.o",
+      "size": 289824,
+      "sha256": "f4edf18104b51c023dbb4590fb6ae44cedab6f3faabf44c278339fb4c99fdb75"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_mbq.o",
+      "size": 18408,
+      "sha256": "a7afd9fbdc214fb5afb6ced49229dd897e8f7a723792e83e976c98d8d4326b5d"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_pktq.o",
+      "size": 18432,
+      "sha256": "32fa532f55d49c89fef4fefc2c1330049ca2c7f41be3836aa9e0ce810a8b97c1"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_syscalls.o",
+      "size": 191024,
+      "sha256": "990d2c93212ae8b063ebcf7077856db445e88b236d6ece68b0cc90ed173b3172"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_traffic_rule.o",
+      "size": 69016,
+      "sha256": "ab5990e5b01bc2878195c4a4ac43919aeee784313cab787eab24aa568ad50244"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_traffic_rule_inet.o",
+      "size": 187240,
+      "sha256": "11aff6532dfe25f8fe1785eccdbab8f73895be92e215eca5f37957caa4eedc6c"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nexus_traffic_rule_eth.o",
+      "size": 172696,
+      "sha256": "aa481c29e10a72fbae22024de663706b3936097c014e665bc255a4868a6d5035"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_flowswitch.o",
+      "size": 196560,
+      "sha256": "45c71e875d449d6dcc90ae91e99a1b051d6ad4e450c23a71f9ec76e82fbc3335"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw.o",
+      "size": 310056,
+      "sha256": "8c6d355f047ca83c5367e43951fc59d7e739e6a61021c9858e34c9a36a5b2233"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_vp.o",
+      "size": 193592,
+      "sha256": "571e3f6f480aa93dcdb5a3cd0540d2a4e6f072c6fbc4e24a22b7acaed136f54c"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_dp.o",
+      "size": 571224,
+      "sha256": "38b05c1c59139ae83428fff282d1465e718ca84a46bb710aa7ff1cfdc20a58b3"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_ip.o",
+      "size": 124320,
+      "sha256": "015961ae2662fec038f67240d53b413714d814b8b3f122ea9dc43914f8f02cb7"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_ip_frag.o",
+      "size": 189176,
+      "sha256": "d84e46cdd2657647a13ee57eb16d0424b2a50e590ddf862821907b8602b3efa0"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_cellular.o",
+      "size": 124368,
+      "sha256": "ab636444d72d0f7991801771b23982b0506a726fce44a1e1ba208e612529a713"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_ethernet.o",
+      "size": 169712,
+      "sha256": "2499d8f62e8fe3252ef808004d0c828f5c40f07a0cd89ff3efe8f57d89286f0e"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_flow.o",
+      "size": 163112,
+      "sha256": "1368bffc6153c7c2df93c61bf356e7ba04063de063f40c3eedb07e3534a0a0e3"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_netagent.o",
+      "size": 164768,
+      "sha256": "e8f6d7202fa5b63beba12345192c59b71c8ff5e1436464487ce811559fdb72f3"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_classq.o",
+      "size": 140840,
+      "sha256": "e44c255af3bc14614ce6593189b7f0ba15c5429f7cdd755a2e57a5c382d6604e"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/fsw_qos.o",
+      "size": 130872,
+      "sha256": "f1e31193b62b0148e3023c798728febb63daa5ca5606e430c75a2e032b7d4642"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_classifier.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_entry.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_manager.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_namespace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_owner.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_route.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_stats.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_track.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/flow_agg.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif.o",
+      "size": 456984,
+      "sha256": "dcb2a84c317ffb545d05823c1cbbf76bd119bcf72ecb1f3c9f97ba9d3986816c"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_compat.o",
+      "size": 298064,
+      "sha256": "be0e5a1c4cf1054474d8d0a85c6ce797340cee7fab1aad0817b13d19252f1fb7"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_host.o",
+      "size": 185944,
+      "sha256": "eda8eec0a9e84b6c902223f3abab2471d23c2fc8377ac3fb8dc2e50cbd3bf850"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_mit.o",
+      "size": 173984,
+      "sha256": "97fd8973e2a0f2c8d28550669e4df7db06b05362dffb2e0ea20998a217d37167"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_netagent.o",
+      "size": 210920,
+      "sha256": "6dcb1bfc57a4ebeca1743a7ea13b26a93af7f7a7090284fb78310e7eec2fe8a8"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_filter.o",
+      "size": 154008,
+      "sha256": "29854c2fbbbae0067ef86f21835bf6a66a8022c1c08914b1ffa94f1053fca211"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_filter_compat.o",
+      "size": 142744,
+      "sha256": "d3add698f07ed8a0869b564f2c560541dc73d243156e66424bea0ab087d42087"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_filter_native.o",
+      "size": 142368,
+      "sha256": "9fc42461ee1ebe1a8890c878022bd32e695d59eefa20dfb6920f351a9891e8c8"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_filter_vp.o",
+      "size": 174008,
+      "sha256": "15769910f3c1d3eff1c2c1f1d075e624d68e44221f6b613fd18ecdcf8e7ae95d"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_flow.o",
+      "size": 200280,
+      "sha256": "c68fc4c1e1cc0cbbc9af3ba93cb1647aa38db014b3162a3d18ff89adb094a8e0"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_vp.o",
+      "size": 226464,
+      "sha256": "a57a040acc482fbe6f185f282b269ac9b5d0495b9991c788147593e80c098c07"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_util.o",
+      "size": 187464,
+      "sha256": "60a81afc89042cc31a7320743217b3e021962b94fa7a1f6ce8d9865ac3568cbd"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_poll.o",
+      "size": 183944,
+      "sha256": "f4ce5d639e5b563a94801ffb5424ab41289ddabd8502b5284a0caa30cd9814e0"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_gso.o",
+      "size": 174848,
+      "sha256": "d550e03492e3e877a94ba0b8a9c57ace56d16b1659c2f41e27154e6d6e25c028"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_netif_llink.o",
+      "size": 210704,
+      "sha256": "756858064fd9f6d51e157967ec853bced5db1748d6c6f03a61efb947e87ead19"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/nx_user_pipe.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v3-20261215-135354/nx_kernel_pipe.o",
+      "size": 172864,
+      "sha256": "5b3101c4b18672226010e6b68dda7b719322e6bbd706ce421373a0bdab1e57d2"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/nx_kpipe_loopback.o",
+      "size": 211384,
+      "sha256": "3e73743ee20249953d1457ce3cd039f06337f5e33a61b410341841bc13e5bc39"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/packet_copy.o",
+      "size": 268416,
+      "sha256": "6225c05325e7119d18a14b53cf30e835b554912627012b590bf70982431beefa"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/packet_kern.o",
+      "size": 175120,
+      "sha256": "c5816c99d09ada6af4faf2e611c271247cea0163952b39f0d081b1b6c6ebdead"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/pbufpool.o",
+      "size": 367576,
+      "sha256": "c3e91f8bb5baa8282da91a9ac278cde5acb4fd8a6e4e41f8b99f50a3efe4ec67"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/pbufpool_kern.o",
+      "size": 97296,
+      "sha256": "9e9d6c0364d7dfec6da485878fbbdab1b640dc67d0d75ff393510506193af1f9"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cpu_copy_in_cksum_gen.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/conf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cons.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/km.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_machdep.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/stubs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/systemcalls.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/unix_signal.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cpu_in_cksum.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cpu_copy_in_cksum.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/cpu_memcmp_mask.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/ctrr_test_sysctl.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace_isa.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/dtrace_subr_arm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fbt_arm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/fasttrap_isa.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/disassembler.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/sdt_arm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_stubs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSAtomicOperations.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSSpinLock.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSDebug.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSMetaClass.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSObject.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSArray.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSBoolean.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSCollection.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSCollectionIterator.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSData.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSDictionary.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSIterator.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSKext.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSNumber.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSOrderedSet.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSRuntime.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSRuntimeSupport.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSSerialize.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSSet.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSString.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSSymbol.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSUnserialize.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSUnserializeXML.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSSerializeBinary.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSValueObject.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/priority_queue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/coreanalytics_shim.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSKextLib.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/mkext.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/OSKextVersion.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inet_aton.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inet_ntoa.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inet_ntop.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inet_pton.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/scanf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/uuid.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/log_encode.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/log_mem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/log_queue.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/object.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/internal.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/refcnt.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/system_event_log.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/kernel_mach_header.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/adler32.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/compress.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/z_crc32.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/deflate.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/infback.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inffast.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inflate.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/inftrees.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/trees.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/uncompr.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/zutil.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/register_crypto.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_sha2.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_sha1.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_md5.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_des.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_aes.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_aesxts.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_rand.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_rsa.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/corecrypto_chacha20poly1305.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/coretrust.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/apple_encrypted_archive.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/interface.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/dlxk.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/amfi.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/miniamfi.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/miniamfi_entitlements.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/stack_protector.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/ptrauth_utils.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/runtime.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/libclosuredata.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libkern/DEVELOPMENT/compression.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSObject.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSAction.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOService.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOExtensiblePaniclog.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOUserClient.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOMemoryDescriptor.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOBufferMemoryDescriptor.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOMemoryMap.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODispatchSource.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODispatchQueue.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOInterruptDispatchSource.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODataQueueDispatchSource.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOServiceNotificationDispatchSource.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOServiceStateNotificationDispatchSource.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOEventLink.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOWorkGroup.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOUserServer.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODMACommand.iig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOLib.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOLocks.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOConditionLock.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOStartIOKit.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODeviceTreeSupport.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IORegistryEntry.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOService.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOServicePM.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMinformee.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMinformeeList.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMPowerStateQueue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCatalogue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMPowerSource.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMPowerSourceList.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMGR.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPolledInterface.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOWorkLoop.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOEventSource.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOInterruptEventSource.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCommandGate.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCommand.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCommandPool.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCommandQueue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODMAEventSource.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOFilterInterruptEventSource.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOTimerEventSource.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOBufferMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODMACommand.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODeviceMemory.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOInterleavedMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOMapper.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOMemoryCursor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOMultiMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IORangeAllocator.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOSubMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOGuardPageMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/GenericARMPE.cpo"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/MiniIOSurface.cpo",
+      "size": 485088,
+      "sha256": "424a05542a55591c9ccfc6c30d38804408fcb592b9a0c82ba1c8e1659cbdc111"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/probe7-20261226/MiniIOMobileFramebuffer.cpo",
+      "size": 565120,
+      "sha256": "e8137b7787874fd210f469de3d50ee35edbeae0614baea6c17e4f8232c109471"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/BoardGPU.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/BoardWLAN.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/BoardBattery.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/BoardHaptics.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/BoardBluetooth.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/EnchiladaBluetooth.cpo"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/gpu-fix-20261224/EnchiladaGPU.cpo",
+      "size": 335536,
+      "sha256": "8de86c650791eeacbde3d4d98d843b8630b4eb41fc5d55baa0022080d3b4a490"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/BoardMedia.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/MiniFairPlay.cpo"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v1-20261215-132701/MiniIOHIDResource.cpo",
+      "size": 266768,
+      "sha256": "70b784c7d00994a90fcca5c890e1d7428f66995c2721400366cc667c4abad2f0"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/MiniAppleKeyStore.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/MiniIONetworkStack.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/MiniIOReport.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformIO.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCPU.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformActions.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IONVRAM.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOExtensiblePaniclog.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODMAController.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOInterruptController.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/PassthruInterruptController.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOUserClient.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOKitDebug.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IODataQueue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOSharedDataQueue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOCircularDataQueue.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/Tests.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/TestIOMemoryDescriptor.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/TestIOConnectMapMemoryPortLeak45265408.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/TestIODeviceMemoryRosetta.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/TestIOUserClient2022Entitlements.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/TestIOServiceUserNotification.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/TestIODataQueues.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOStatistics.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOInterruptAccounting.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOReporter.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOSimpleReporter.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOStateReporter.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOHistogramReporter.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOReportLegend.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IORTC.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOStringFuncs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOUserServer.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOProviderPropertyMerger.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/KernelConfigTables.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOKitBSDInit.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/DINetBootHook.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/RootDomainUserClient.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPowerConnection.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOWatchDogTimer.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPerfControl.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOWorkloadConfig.cpo"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/IOSkywalkSupport.cpo",
+      "size": 321440,
+      "sha256": "cfc8421978e162b307081104006e819f0b0c8c4de1894c3891ad14cc1cb07801"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/Exclaves.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IONVRAMController.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPMrootDomain.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/AppleARMSMP.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/device_tree.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/bootargs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_gen.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/kcformat.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_bootargs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_consistent_debug.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_fiq.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_identify_machine.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_init.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_kprintf.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/pe_serial.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/hwtrace.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/pexpert/DEVELOPMENT/apt_msg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/libsa/DEVELOPMENT/bootstrap.cpo"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_audit.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_base.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_data.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_label.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_necp.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_process.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_vfs.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_vfs_subr.o"
+    },
+    {
+      "path": "hakios-migration-build/loader-test/bluetooth-v4-20261215-152034/mac_skywalk.o",
+      "size": 83616,
+      "sha256": "c7d7c2661b13839b7df67b4b0b6069616b6633ac52a2446725d761d9fe619b99"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_system.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_sysv_sem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_sysv_shm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_sysv_msg.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_posix_sem.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_posix_shm.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_socket.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_pipe.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_iokit.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_file.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_priv.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_pty.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_kext.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/security/DEVELOPMENT/mac_mach.o"
+    },
+    {
+      "path": "hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/san/DEVELOPMENT/ubsan_minimal.o"
+    }
+  ],
+  "source_scripts": {
+    "probe7-compile-line.sh": "cd /media/filip/BuildDrive/hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT && /usr/lib/llvm-19/bin/clang -xc++ /media/filip/BuildDrive/hakios-migration-build/xnu-12377/iokit/Kernel/MiniIOMobileFramebuffer.cpp -o /media/filip/BuildDrive/hakios-migration-build/loader-test/probe7-20261226/MiniIOMobileFramebuffer.cpo --driver-mode=g++ -include /media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/host/bin/../../hostinc/xnu_clang_compat.h --target=arm64-apple-darwin --ld-path=/media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/host/bin/ld64 -w -fno-use-cxa-atexit -march=armv8.2-a -mtune=cortex-a78 -D __ARM_ARCH_8_2__=1 -c -std=gnu++2b -fsized-deallocation -fapple-kext -D XNU_BUILT_WITH_BTI -U ARM_LARGE_MEMORY -U ARM_LARGE_MEMORY_KERNONLY -g -nostdlibinc -ferror-limit=10000 -fno-builtin -fno-common -ftrivial-auto-var-init=zero -fsigned-bitfields -fmerge-all-constants -fno-c++-static-destructors -Wframe-larger-than=0 -Wno-frame-larger-than -fsanitize-minimal-runtime -fsanitize-ignorelist=/media/filip/BuildDrive/hakios-migration-build/radio-obj/san/kasan-denylist-arm64 -fsanitize=signed-integer-overflow -D ARM64_BOARD_CONFIG_BCM2837 -Xclang -target-feature -Xclang +pan -arch arm64 -D arm64 -D ARM64 -D __ARM64__ -D LP64 -D PAGE_SIZE_FIXED -D VM_KERNEL_LINK_ADDRESS=0xfffffff007004000 -D XNU_BUILT_WITH_BTI -U ARM_LARGE_MEMORY -U ARM_LARGE_MEMORY_KERNONLY -momit-leaf-frame-pointer -fno-strict-aliasing -D __API__=v4 -mkernel -D IOASSERT=1 -O2 -mios-version-min=16.5 -D XNU_TARGET_OS_IOS -D XNU_PLATFORM_iPhoneOS -D APPLE -D KERNEL -D KERNEL_PRIVATE -D XNU_KERNEL_PRIVATE -D PRIVATE -D __MACHO__=1 -D volatile=__volatile -D XNU_KERN_EVENT_DATA_IS_VLA -D CURRENT_MACHINE_CONFIG_LC=bcm2837 -D INET -D MACH -D IF_FAKE -D IF_HEADLESS -D IF_REDIRECT -D AH_ALL_CRYPTO -D PF -D PFLOG -D DUMMYNET -D TRAFFIC_MGT -D MULTICAST -D MULTIPATH -D MPTCP -D PSYNCH -D FLOW_DIVERT -D NECP -D CONTENT_FILTER -D PACKET_MANGLER -D SKYWALK -D CONFIG_NEXUS_USER_PIPE -D CONFIG_NEXUS_KERNEL_PIPE -D CONFIG_NEXUS_FLOWSWITCH -D CONFIG_NEXUS_NETIF -D KCTL_TEST -D SOCKETS -D CONFIG_FSE -D CONFIG_IMAGEBOOT -D CONFIG_IMAGEBOOT_IMG4 -D MOCKFS -D APFS -D HFS -D RAMFS -D FIFO -D FDESC -D DEVFS -D ROUTEFS -D BINDFS -D FS_COMPRESSION -D NAMEDSTREAMS -D CONFIG_IMGSRC_ACCESS -D CONFIG_TRIGGERS -D CONFIG_MNT_ROOTSNAP -D CONFIG_DATALESS_FILES -D CONFIG_UNION_MOUNTS -D CONFIG_NETBOOT -D IPSEC -D IPSEC_ESP -D CRYPTO_SHA2 -D CONFIG_IMG4 -D ZLIB -D IF_BRIDGE -D CONFIG_KN_HASHSIZE=48 -D CONFIG_NC_HASH=2048 -D CONFIG_VFS_NAMES=3072 -D CONFIG_MAX_CLUSTERS=4 -D CONFIG_MIN_NBUF=80 -D CONFIG_MIN_NIOBUF=64 -D 'CONFIG_NMBCLUSTERS=((1024 * 256) / MCLBYTES)' -D CONFIG_TCBHASHSIZE=128 -D CONFIG_AIO_MAX=20 -D CONFIG_AIO_PROCESS_MAX=8 -D CONFIG_AIO_THREAD_COUNT=2 -D CONFIG_MAXVIFS=16 -D CONFIG_MFCTBLSIZ=128 -D CONFIG_MSG_BSIZE_REL=16384 -D CONFIG_MSG_BSIZE_DEV=131072 -D CONFIG_MSG_BSIZE=CONFIG_MSG_BSIZE_DEV -D CONFIG_IPC_TABLE_ENTRIES_SIZE_MAX=3145728 -D CONFIG_IPC_TABLE_REQUEST_SIZE_MAX=1048576 -D CONFIG_IPC_KERNEL_MAP_SIZE=32 -D CONFIG_EMBEDDED -D CONFIG_PMAP_PPL -D NOS_ARM_ASM -D NOS_ARM_PMAP -D CONFIG_DYNAMIC_CODE_SIGNING -D CONFIG_ENFORCE_LIBRARY_VALIDATION -D CONFIG_CODE_DECRYPTION -D CONFIG_PROTECT -D CONFIG_MEMORYSTATUS -D CONFIG_DEFERRED_RECLAIM -D CONFIG_JETSAM -D CHECK_CS_VALIDATION_BITMAP -D CONFIG_PHYS_WRITE_ACCT -D CONFIG_PHANTOM_CACHE -D VM_PRESSURE_EVENTS -D CONFIG_SECLUDED_MEMORY -D CONFIG_MEMORY_MICROSTACKSHOT -D CONFIG_IOSCHED -D CONFIG_IO_ACCOUNTING -D IMPORTANCE_INHERITANCE -D IMPORTANCE_TRACE -D CONFIG_TELEMETRY -D CONFIG_PROC_UUID_POLICY -D CONFIG_ECC_LOGGING -D CONFIG_COREDUMP -D CONFIG_UCOREDUMP -D CONFIG_VNGUARD -D CONFIG_MAP_RANGES -D IOKITSTATS -D IOTRACKING -D CONFIG_SLEEP -D CONFIG_MAX_THREADS=500 -D NO_KERNEL_HID -D LIBKERNCPP -D CONFIG_BLOCKS -D CONFIG_KEC_FIPS -D CONFIG_PERSONAS -D CONFIG_MACF -D CONFIG_MACF_SOCKET_SUBSET -D CONFIG_SETUID -D CONFIG_SECURE_BSD_ROOT -D CONFIG_KAS_INFO -D CONFIG_PROC_RESOURCE_LIMITS -D CONFIG_ZLEAKS -D LOCK_STATS -D KPERF -D CONFIG_IOTRACE -D PGO -D DEVELOPMENT -D MACH_BSD -D IOKIT -D CONFIG_THREAD_MAX=1536 -D CONFIG_TASK_MAX=512 -D CONFIG_ZONE_MAP_MIN=120586240 -D CONFIG_VC_PROGRESS_WHITE -D CONFIG_SCHED_TIMESHARE_CORE -D CONFIG_CLUTCH -D CONFIG_SCHED_RT_ALLOW -D CONFIG_SCHED_SFI -D CONFIG_SCHED_DEFERRED_AST -D CONFIG_PREADOPT_TG -D MACH_KDP -D CONFIG_SERIAL_KDP -D CONFIG_KDP_INTERACTIVE_DEBUGGING -D CONFIG_TASKWATCH -D CONFIG_XNUPOST -D PROC_REF_DEBUG -D CONFIG_ATM -D CONFIG_COALITIONS -D CONFIG_SYSDIAGNOSE -D CONFIG_IO_COMPRESSION_STATS -D SERIAL_CONSOLE -D VIDEO_CONSOLE -D CONFIG_REQUIRES_U32_MUNGING -D CONFIG_MACH_BRIDGE_RECV_TIME -D CONFIG_QUIESCE_COUNTER -D CONFIG_DARKBOOT -D CONFIG_SERVICE_PORT_INFO -D CONFIG_DEBUG_SYSCALL_REJECTION -D CONFIG_EXT_PANICLOG -D CONFIG_TASK_SUSPEND_STATS -D ALTERNATE_DEBUGGER -D CONFIG_VNODES=1024 -D CONFIG_FREEZE_SUSPENDED_MIN=4 -D CONFIG_MACH_APPROXIMATE_TIME -D CONFIG_KERNEL_INTEGRITY -include meta_features.h -D DRIVER_PRIVATE -D IOKIT_KERNEL_PRIVATE -D DRIVERKIT_PRIVATE=1 -D IOMATCHDEBUG=1 -D IOALLOCDEBUG=1 -D PRIVATE_WIFI_ONLY=1 -Wundef-prefix=TARGET_OS_ -Wundef-prefix=LCK_GRP_USE_ARG -Wno-pedantic -Wno-bad-function-cast -Wno-bitwise-instead-of-logical -Wno-c++-compat -Wno-c++98-compat -Wno-conditional-uninitialized -Wno-covered-switch-default -Wno-disabled-macro-expansion -Wno-documentation-unknown-command -Wno-extra-semi-stmt -Wno-format-non-iso -Wno-language-extension-token -Wno-missing-variable-declarations -Wno-packed -Wno-padded -Wno-ms-bitfield-padding -Wno-partial-availability -Wno-reserved-id-macro -Wno-shift-sign-overflow -Wno-switch-enum -Wno-unaligned-access -Wno-undef -Wno-invalid-offsetof -Wno-unused-macros -Wno-used-but-marked-unused -Wno-variadic-macros -Wno-zero-length-array -Wno-packed -Wno-cast-function-type-strict -Wno-incompatible-function-pointer-types-strict -Wno-four-char-constants -Wno-allocator-wrappers -Wno-unknown-warning-option -Wno-anon-enum-enum-conversion -Wno-enum-enum-conversion -Wno-c99-designator -Wno-reorder-init-list -Wno-switch-default -Wno-tautological-value-range-compare -Wno-null-pointer-subtraction -Wno-deprecated-volatile -Wno-incompatible-function-pointer-types-strict -Wno-cast-function-type-strict -Wno-bounds-safety-legacy-checks-enabled -Wno-nrvo -Wno-unterminated-string-initialization -Wno-unnecessary-virtual-specifier -Wno-global-constructors -Wno-uninitialized-const-pointer -Wno-sometimes-uninitialized -Wno-quoted-include-in-framework-header -Wno-declaration-after-statement -Wno-sign-compare -Wno-sign-conversion -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-format-signedness -Wno-switch-default -Wpointer-arith -Wxnu-typed-allocators -Wno-c++98-compat-pedantic -Wno-exit-time-destructors -Wno-global-constructors -Wno-old-style-cast -Wno-unused-parameter -Wno-cast-qual -Wno-shadow -Wshorten-64-to-32 -Wimplicit-int-conversion -I . -I /media/filip/BuildDrive/hakios-migration-build/xnu-12377/iokit -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/iokit -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/osfmk -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/bsd -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/libkern -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/pexpert -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/libsa -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/security -I /media/filip/BuildDrive/hakios-migration-build/radio-obj/EXPORT_HDRS/san -I /media/filip/BuildDrive/hakios-migration-build/xnu-12377/EXTERNAL_HEADERS -I /media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/local/include/kernel -I /media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/local/include/iBoot -I /media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk//System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/AppleFeatures -I /media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk//System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/platform --target=arm64-apple-ios16.5.0\n",
+    "probe7-link-cmd.sh": "/media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/host/bin/xnu-clang++ -nostdlib -nostdlib -fapple-kext -Wl,-e,__start -Wl,-sectalign,__TEXT,__text,0x1000 -Wl,-sectalign,__DATA,__common,0x1000 -Wl,-sectalign,__DATA,__bss,0x1000 -Wl,-sectcreate,__PRELINK_TEXT,__text,/dev/null -Wl,-segprot,__PRELINK_TEXT,r-x,r-x -Wl,-sectcreate,__PRELINK_INFO,__info,/dev/null -Wl,-pagezero_size,0x0 -Wl,-version_load_command -Wl,-function_starts -Wl,-headerpad,152 -L/media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/local/lib/kernel -L/media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/local/lib/kernel/platform -arch arm64 -Wl,-pie -Wl,-static -Wl,-segaddr,__PRELINK_TEXT,0xfffffff004004000 -Wl,-image_base,0xfffffff007004000 -Wl,-rename_section,__HIB,__text,__TEXT_EXEC,__hib_text -Wl,-rename_section,__HIB,__const,__DATA_CONST,__hib_const -Wl,-rename_section,__HIB,__cstring,__DATA_CONST,__hib_const -Wl,-rename_section,__HIB,__literal8,__DATA_CONST,__hib_const -Wl,-rename_section,__HIB,__literal16,__DATA_CONST,__hib_const -Wl,-rename_segment,__HIB,__HIBDATA -Wl,-sectalign,__DATA,__const,0x4000 -Wl,-sectalign,__DATA,__percpu,0x4000 -Wl,-sectalign,__DATA,__data,0x4000 -Wl,-rename_section,__DATA,__mod_init_func,__DATA_CONST,__mod_init_func -Wl,-rename_section,__DATA,__mod_term_func,__DATA_CONST,__mod_term_func -Wl,-rename_section,__DATA,__auth_ptr,__DATA_CONST,__auth_ptr -Wl,-rename_section,__DATA,__auth_got,__DATA_CONST,__auth_got -Wl,-rename_section,__DATA,__const,__DATA_CONST,__const -Wl,-segprot,__DATA_CONST,r--,r-- -Wl,-rename_section,__KLD,__const,__KLDDATA,__const -Wl,-rename_section,__KLD,__cstring,__KLDDATA,__cstring -Wl,-segprot,__KLDDATA,rw-,rw- -Wl,-segprot,__KLD,r-x,r-x -Wl,-rename_section,__TEXT,__text,__TEXT_EXEC,__text -Wl,-rename_section,__TEXT,__stubs,__TEXT_EXEC,__stubs -Wl,-sectcreate,__PLK_TEXT_EXEC,__text,/dev/null -Wl,-sectcreate,__PRELINK_DATA,__data,/dev/null -Wl,-sectcreate,__PLK_DATA_CONST,__data,/dev/null -Wl,-sectcreate,__PLK_LLVM_COV,__llvm_covmap,/dev/null -Wl,-sectcreate,__PLK_LINKEDIT,__data,/dev/null -Wl,-rename_section,__PPLDATA,__const,__PPLDATA_CONST,__const -Wl,-segment_order,__TEXT:__DATA_CONST:__DATA_SPTM:__LINKEDIT:__TEXT_EXEC:__TEXT_BOOT_EXEC:__KLD:__PPLTEXT:__PPLTRAMP:__PPLDATA_CONST:__LASTDATA_CONST:__LAST:__PPLDATA:__KLDDATA:__DATA:__HIBDATA:__BOOTDATA -Wl,-segprot,__TEXT,r--,r-- -Wl,-segprot,__TEXT_EXEC,r-x,r-x -Wl,-segprot,__TEXT_BOOT_EXEC,r-x,r-x -Wl,-segprot,__PPLTEXT,r-x,r-x -Wl,-segprot,__PPLTRAMP,r-x,r-x -Wl,-segprot,__PPLDATA_CONST,r--,r-- -Wl,-segprot,__LASTDATA_CONST,r--,r-- -Wl,-segprot,__LAST,r-x,r-x -miphoneos-version-min=16.5 -DXNU_TARGET_OS_IOS -Wl,-alias_list,/media/filip/BuildDrive/hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837//all-alias.exp -Wl,-sectcreate,__LINKINFO,__symbolsets,/media/filip/BuildDrive/hakios-migration-build/radio-obj/DEVELOPMENT_ARM64_BCM2837//symbolsets.plist -Wl,-segprot,__LINKINFO,r--,r-- -filelist /media/filip/BuildDrive/hakios-migration-build/loader-test/probe7-20261226/probe7.filelist lastkerneldataconst.o lastkernelconstructor.o nonlto.o version.o -o /media/filip/BuildDrive/hakios-migration-build/loader-test/probe6-20261226/mach.development.bcm2837.probe7 -lcc_kext -L/media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/local/lib/kernel -L/media/filip/BuildDrive/hakios-migration-build/xnu-12377-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/local/lib/kernel/platform -lfirehose_kernel -lpthread_kext /media/filip/BuildDrive/hakios-migration-build/ath10k-tkip-trial/ath10k.o\n"
+  },
+  "tested_payload_sha256": "53bf110e0ecfe69326e0b75758e21f0c9291ab08fe687df81be036e22cc9edcf",
+  "next_payload_sha256": "0b1db470a6f173be7fd9f6ce76883a7780735b8f080ada81a2a7c8b4b7530885",
+  "next_payload_change": "Only append torch=3; not booted this session.",
+  "resident_image_sha256": "568dfdb9199780c7fae8bd9213761bda76ebf7dbf530e637badda5ca66ae21fc"
+}

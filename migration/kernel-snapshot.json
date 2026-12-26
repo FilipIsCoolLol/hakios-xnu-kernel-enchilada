@@ -1,0 +1,7 @@
+{
+  "source_base": "86361e5648dd8c47d183830cccb18956835ca3f0",
+  "working_tree": "ce11bc48239c91dea350a9c79260326cddabcb94",
+  "local_snapshot_commit": "4d3c96d03adaca0532d1db981ccda1a4fbf0f598",
+  "published_path": "migration/xnu-12377",
+  "note": "Complete working source snapshot, including experimental changes. The accepted probe7 binary used the object composition recorded in probe7-build.json; a full rebuild of every current source file was not hardware-tested."
+}

@@ -25,6 +25,7 @@
 !/socs/
 !/drivers/
 !/docs/
+!/migration/
 !/xl
 !/mkxnuimg.py
 !/xnu-build.sh
