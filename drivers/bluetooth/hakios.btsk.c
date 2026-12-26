@@ -19,7 +19,7 @@
 #include <skywalk/os_skywalk_private.h>
 
 extern void hakios_bt_say(const char *format, ...) __printflike(1, 2);
-extern void hakios_bthci_from_host(const uint8_t *bytes, unsigned length);
+extern bool hakios_bthci_from_host(const uint8_t *bytes, unsigned length);
 void hakios_btsk_init(void);
 bool hakios_btsk_uuid(uuid_t out);
 void hakios_btsk_deliver(const uint8_t *bytes, unsigned length);
@@ -166,7 +166,8 @@ btsk_sync_tx(__unused kern_nexus_provider_t nxprov, __unused kern_nexus_t nexus,
 				n += length;
 			}
 			if (whole && n > 0) {
-				hakios_bthci_from_host(bytes, n);
+				/* Leave this slot and its packet owned by iOS until the bridge has room. */
+				if (!hakios_bthci_from_host(bytes, n)) break;
 			} else {
 				SAY("btsk: TX slot could not be copied as one H4 packet (%u bytes copied)\n", n);
 			}
@@ -244,6 +245,17 @@ btsk_sync_rx(__unused kern_nexus_provider_t nxprov, __unused kern_nexus_t nexus,
 		kern_channel_advance_slot(ring, last);
 	}
 	return 0;
+}
+
+/* The bridge drained a full TX queue: wake iOS so its next sync retries the retained slot. */
+void
+hakios_btsk_tx_ready(void)
+{
+	kern_channel_ring_t ring;
+	lck_mtx_lock(&btsk_lock);
+	ring = btsk_txring;
+	lck_mtx_unlock(&btsk_lock);
+	if (ring != NULL) (void)kern_channel_notify(ring, 0);
 }
 
 /* what the controller sent; wakes the user's ring */

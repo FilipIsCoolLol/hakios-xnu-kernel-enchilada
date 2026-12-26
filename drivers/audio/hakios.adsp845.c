@@ -2653,6 +2653,11 @@ static struct {
 static uint32_t qrtr_peer, qrtr_in, qrtr_out, qrtr_hellos, qrtr_lookups;
 /* QMI over QRTR (the microphone's SLIMbus service, 0x301): one question at a
  * time, its answer kept here by qrtr_input() */
+#include "mic845_qmi.h"
+static LCK_MTX_DECLARE(mic845_qmi_lock, &adsp_lock_group);
+static uint32_t qmi_expected_node, qmi_expected_port;
+static uint16_t qmi_expected_transaction, qmi_expected_message;
+static bool qmi_waiting;
 #define QMI_OUR_PORT 0x5301u
 static uint8_t qmi_reply[256];
 static volatile uint32_t qmi_reply_length;
@@ -2703,6 +2708,7 @@ static void qrtr_control(const struct qrtr_header *header,
            header->from_node, error == 0 ? "SENT" : "NOT SENT");
     break;
   case QRTR_NEW_SERVER:
+    lck_mtx_lock(&mic845_qmi_lock);
     for (unsigned i = 0; i < sizeof(qrtr_servers) / sizeof(qrtr_servers[0]);
          i++) {
       if (qrtr_servers[i].there && qrtr_servers[i].node == control->words[2] &&
@@ -2721,6 +2727,7 @@ static void qrtr_control(const struct qrtr_header *header,
       qrtr_servers[found].node = control->words[2];
       qrtr_servers[found].port = control->words[3];
     }
+    lck_mtx_unlock(&mic845_qmi_lock);
     printf("adsp845: qrtr: a service: %u (%#x), version %u, instance %u, at "
            "node %u port %u\n",
            control->words[0], control->words[0], control->words[1] & 0xff,
@@ -2729,6 +2736,7 @@ static void qrtr_control(const struct qrtr_header *header,
   case QRTR_DEL_SERVER:
     printf("adsp845: qrtr: service %u at node %u port %u has gone\n",
            control->words[0], control->words[2], control->words[3]);
+    lck_mtx_lock(&mic845_qmi_lock);
     for (unsigned i = 0; i < sizeof(qrtr_servers) / sizeof(qrtr_servers[0]);
          i++) {
       if (qrtr_servers[i].there && qrtr_servers[i].node == control->words[2] &&
@@ -2736,6 +2744,7 @@ static void qrtr_control(const struct qrtr_header *header,
         qrtr_servers[i].there = false;
       }
     }
+    lck_mtx_unlock(&mic845_qmi_lock);
     break;
   case QRTR_NEW_LOOKUP:
     /* the DSP looks for a service of ours (a protection domain's locator, say):
@@ -2758,7 +2767,9 @@ static void qrtr_control(const struct qrtr_header *header,
     break;
   case QRTR_BYE:
     printf("adsp845: qrtr: BYE from node %u\n", header->from_node);
+    lck_mtx_lock(&mic845_qmi_lock);
     bzero(qrtr_servers, sizeof(qrtr_servers));
+    lck_mtx_unlock(&mic845_qmi_lock);
     break;
   default:
     break;
@@ -2823,13 +2834,17 @@ static void qrtr_input(const uint8_t *data, uint32_t length) {
     return;
   }
   if (header.to_port == QMI_OUR_PORT) {
-    uint32_t n = header.size < sizeof(qmi_reply) ? header.size
-                                                 : (uint32_t)sizeof(qmi_reply);
-
-    memcpy(qmi_reply, data + at, n);
-    qmi_reply_length = n;
-    OSMemoryBarrier();
-    qmi_replied = true;
+    lck_mtx_lock(&mic845_qmi_lock);
+    if (qmi_waiting && header.type == QRTR_DATA &&
+        header.from_node == qmi_expected_node && header.from_port == qmi_expected_port &&
+        header.size >= 7 && header.size <= sizeof(qmi_reply) &&
+        data[at] == 2 && mic845_le16(data + at + 1) == qmi_expected_transaction &&
+        mic845_le16(data + at + 3) == qmi_expected_message) {
+      memcpy(qmi_reply, data + at, header.size);
+      qmi_reply_length = header.size;
+      qmi_replied = true;
+    }
+    lck_mtx_unlock(&mic845_qmi_lock);
     return;
   }
   printf("adsp845: qrtr: a datagram of %u bytes from node %u port %u to our "
@@ -5274,6 +5289,8 @@ out:
 
 /* Playback-only Enchilada build: microphone implementation omitted. */
 
+#include "hakios.mic845.inc"
+
 /* ---- the steps, and their end
  * ----------------------------------------------------------------------- */
 
@@ -5384,6 +5401,7 @@ static void run_steps(void) {
     }
     tell("adsp845: step %u: done\n", step);
     done = step;
+    if (step == 11) mic845_probe();
   }
   step = done;
   new_from = STEPS + 1;

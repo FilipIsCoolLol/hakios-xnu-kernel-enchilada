@@ -1,0 +1,28 @@
+######################################################################
+#BEGIN  Machine dependent Makefile fragment for arm
+######################################################################
+
+# Inline assembly doesn't interact well with LTO
+fbt_arm.o_CFLAGS_ADD += $(CFLAGS_NOLTO_FLAG)
+
+# libdeflate's arm headers (bsd/miscfs/apfs/libdeflate) include the compiler's own <arm_acle.h>
+# and <arm_neon.h>, which the kernel's include paths do not have: they come after those paths,
+# so the kernel's <stdint.h> and the rest are still the ones found.
+apfs_deflate.o_CFLAGS_ADD += -idirafter $(shell $(CC) -print-resource-dir)/include
+
+kern_csr.o_INCFLAGS += -I$(SRCROOT)/osfmk
+kern_debug.o_INCFLAGS += -I$(SRCROOT)/osfmk
+
+######################################################################
+#END    Machine dependent Makefile fragment for arm
+######################################################################
+
+# Enchilada radio bring-up is opt-in. The normal kernel retains its existing radio backend.
+ifeq ($(HAKIOS_WCN3990),1)
+lx.o_CFLAGS_ADD += -DHAKIOS_WCN3990=1
+drivers.o_CFLAGS_ADD += -DHAKIOS_WCN3990=1
+wifi.o_CFLAGS_ADD += -DHAKIOS_WCN3990=1
+mpss.o_CFLAGS_ADD += -DHAKIOS_WCN3990=1
+  enchilada_mpss845.o_CFLAGS_ADD += -DHAKIOS_WCN3990=1
+  enchilada_wifi3990.o_CFLAGS_ADD += -DHAKIOS_WCN3990=1
+endif

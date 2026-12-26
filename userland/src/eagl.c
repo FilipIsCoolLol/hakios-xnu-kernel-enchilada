@@ -3976,11 +3976,14 @@ my_initWithAPI(id self, SEL selector, unsigned long api, id properties)
 	}
 	if (api < 2 || api > 3 || place == sizeof(contexts) / sizeof(contexts[0]) || (e = calloc(1, sizeof(*e))) == NULL) {
 		say("hakios-gl: no context of API %lu\n", api);
+		((void (*)(id, SEL))objc_msgSend)(self, sel_registerName("release"));
 		return nil;
 	}
 	if ((e->gl = hakios_gl_create((int)api)) == NULL || !hakios_gl_make_current(e->gl)) {
 		say("hakios-gl: %s gives no OpenGL ES %lu context\n", hakios_gl_library(), api);
+		if (e->gl != NULL) hakios_gl_destroy(e->gl);
 		free(e);
+		((void (*)(id, SEL))objc_msgSend)(self, sel_registerName("release"));
 		return nil;
 	}
 	current = e;
@@ -4179,6 +4182,14 @@ my_dealloc(id self, SEL selector)
 			current = NULL;
 		}
 		hakios_gl_destroy(e->gl);
+		/* Mesa frees its textures; release the CPU-side owners kept by this bridge too. */
+		for (unsigned i = 0; i < e->image_count; i++) {
+			CFRelease(e->images[i].surface);
+		}
+		for (unsigned i = 0; i < sizeof(e->sources) / sizeof(e->sources[0]); i++) {
+			free((void *)e->sources[i]);
+		}
+		free(e->groups);
 		free(e);
 	}
 	((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&super, selector);

@@ -1,0 +1,462 @@
+--- a/include/vulkan/vk_icd.h
++++ b/include/vulkan/vk_icd.h
+@@ -118,6 +118,7 @@
+     VK_ICD_WSI_PLATFORM_GGP,
+     VK_ICD_WSI_PLATFORM_SCREEN,
+     VK_ICD_WSI_PLATFORM_FUCHSIA,
++    VK_ICD_WSI_PLATFORM_HAKIOS,
+ } VkIcdWsiPlatform;
+ 
+ typedef struct {
+--- a/src/vulkan/meson.build
++++ b/src/vulkan/meson.build
+@@ -71,9 +71,10 @@
+ if with_platform_macos
+   vulkan_wsi_list += '-DVK_USE_PLATFORM_MACOS_MVK'
+   vulkan_wsi_list += '-DVK_USE_PLATFORM_METAL_EXT'
++  vulkan_wsi_list += '-DVK_USE_PLATFORM_HAKIOS'
+   vulkan_wsi_deps += dependency(
+     'appleframeworks',
+-    modules : ['QuartzCore', 'Metal']
++    modules : ['QuartzCore', 'Metal', 'IOSurface', 'CoreGraphics']
+   )
+ endif
+ 
+--- a/src/vulkan/wsi/meson.build
++++ b/src/vulkan/wsi/meson.build
+@@ -33,6 +33,10 @@
+ 
+ if with_platform_macos
+   files_vulkan_wsi += files('wsi_common_metal.c', 'wsi_common_metal_layer.m')
++endif
++
++if target_machine.system() == 'darwin'
++  files_vulkan_wsi += files('wsi_common_hakios.c')
+ endif
+ 
+ if system_has_kms_drm and not with_platform_android
+--- a/src/vulkan/wsi/wsi_common.c
++++ b/src/vulkan/wsi/wsi_common.c
+@@ -240,6 +240,12 @@
+    result = wsi_metal_init_wsi(wsi, alloc, pdevice);
+    if (result != VK_SUCCESS)
+       goto fail;
++#endif
++
++#ifdef VK_USE_PLATFORM_HAKIOS
++    result = wsi_hakios_init_wsi(wsi, alloc, pdevice);
++    if (result != VK_SUCCESS)
++       goto fail;
+ #endif
+ 
+ #ifndef VK_USE_PLATFORM_WIN32_KHR
+--- a/src/vulkan/wsi/wsi_common.h
++++ b/src/vulkan/wsi/wsi_common.h
+@@ -97,7 +97,7 @@
+ 
+ struct driOptionCache;
+ 
+-#define VK_ICD_WSI_PLATFORM_MAX (VK_ICD_WSI_PLATFORM_METAL + 1)
++#define VK_ICD_WSI_PLATFORM_MAX (VK_ICD_WSI_PLATFORM_HAKIOS + 1)
+ 
+ struct wsi_device {
+    /* Allocator for the instance */
+--- /dev/null
++++ b/src/vulkan/wsi/wsi_common_hakios.c
+@@ -0,0 +1,370 @@
++/* HakiOS WSI platform - presents Vulkan swapchain images via HakiosGPU IOKit service
++ *
++ * Swapchain images are IOSurfaces. Presentation uses the HakiosGPU flip(0x80) method
++ * to present directly via DPU scanout (no CPU copy through MiniIOMobileFramebuffer).
++ */
++
++#include "wsi_common_private.h"
++
++#ifdef VK_USE_PLATFORM_HAKIOS
++
++#include <CoreGraphics/CoreGraphics.h>
++#include <IOSurface/IOSurface.h>
++#include <IOKit/IOKitLib.h>
++#include <IOKit/IOReturn.h>
++#include <mach/mach.h>
++#include <stdio.h>
++
++/* HakiosGPU IOKit service interface */
++#define HAKIOS_GPU_SERVICE "HakiosGPU"
++#define HAKIOS_GPU_USER_MEMORY  0x7d
++#define HAKIOS_GPU_SURFACE      0x7e
++#define HAKIOS_GPU_SHOW         0x7f
++#define HAKIOS_GPU_FLIP         0x80
++
++struct hakios_show {
++   uint64_t pixels;
++   uint32_t width, height, rowBytes, pad;
++};
++
++struct hakios_flip {
++   uint32_t surface;
++   uint32_t pad;
++};
++
++struct wsi_hakios {
++   wsi_interface base;
++};
++
++struct wsi_hakios_surface {
++   wsi_surface base;
++
++   IOSurfaceRef iosurface;
++   uint32_t width, height;
++};
++
++struct wsi_hakios_image {
++   wsi_image base;
++   IOSurfaceRef iosurface;
++};
++
++struct wsi_hakios_swapchain {
++   wsi_swapchain base;
++
++   unsigned image_count;
++   struct wsi_hakios_image *images;
++};
++
++/* Find the HakiosGPU IOKit service and return an open connection */
++static io_service_t
++hakios_find_service(void)
++{
++   IOReturn err;
++   io_service_t service;
++   io_iterator_t iter;
++
++   err = IOServiceGetMatchingServices(kIOMasterPortDefault,
++                                       IOServiceMatching(HAKIOS_GPU_SERVICE), &iter);
++   if (err != kIOReturnSuccess)
++      return MACH_PORT_NULL;
++
++   service = IOIteratorNext(iter);
++   IOObjectRelease(iter);
++   return service;
++}
++
++/* Call a HakiosGPU IOKit method */
++static bool
++hakios_call_method(io_service_t service, uint32_t method,
++                   const void *args, size_t args_size,
++                   void *result, size_t result_size)
++{
++   IOReturn err;
++   io_connect_t conn;
++
++   err = IOServiceOpen(service, mach_task_self(), 0, &conn);
++   if (err != kIOReturnSuccess)
++      return false;
++
++   err = IOServiceCallMethod(conn, method, args, args_size, result,
++                             result_size ? (size_t *) &result_size : NULL);
++   IOServiceClose(conn);
++
++   return err == kIOReturnSuccess;
++}
++
++static void
++wsi_hakios_surface_destroy(wsi_surface *surface)
++{
++   struct wsi_hakios_surface *s = (struct wsi_hakios_surface *)surface;
++   if (s->iosurface)
++      CFRelease(s->iosurface);
++   vk_free(&s->base.device->instance_alloc, s);
++}
++
++static bool
++wsi_hakios_surface_get_support(const wsi_device *wsi, wsi_surface *surface)
++{
++   struct wsi_hakios_surface *s = (struct wsi_hakios_surface *)surface;
++   (void)wsi;
++   return s->iosurface != NULL;
++}
++
++static void
++wsi_hakios_surface_get_capabilities2(const wsi_device *wsi,
++                                     const wsi_surface *surface,
++                                     VkSurfaceCapabilities2KHR *caps,
++                                     uint32_t *min_image_count,
++                                     VkExtent *current_extent)
++{
++   struct wsi_hakios_surface *s = (struct wsi_hakios_surface *)surface;
++   (void)wsi;
++
++   caps->minImageCount = 2;
++   caps->maxImageCount = 4;
++   caps->currentExtent.width = s->width;
++   caps->currentExtent.height = s->height;
++
++   if (min_image_count)
++      *min_image_count = 2;
++   if (current_extent) {
++      current_extent->width = s->width;
++      current_extent->height = s->height;
++   }
++}
++
++static int
++wsi_hakios_surface_get_formats(const wsi_device *wsi,
++                               uint32_t *format_count,
++                               VkSurfaceFormatKHR *formats)
++{
++   (void)wsi;
++
++   if (format_count)
++      *format_count = 1;
++   if (formats) {
++      formats[0].format = VK_FORMAT_B8G8R8A8_UNORM;
++      formats[0].colorSpace = VK_COLORSPACE_SRGB_NONLINEAR_KHR;
++   }
++   return 1;
++}
++
++static void
++wsi_hakios_surface_get_present_modes(const wsi_device *wsi,
++                                     const wsi_surface *surface,
++                                     uint32_t *present_mode_count,
++                                     VkPresentModeKHR *present_modes)
++{
++   (void)wsi;
++   (void)surface;
++
++   if (present_mode_count)
++      *present_mode_count = 2;
++   if (present_modes) {
++      present_modes[0] = VK_PRESENT_MODE_FIFO_KHR;
++      present_modes[1] = VK_PRESENT_MODE_IMMEDIATE_KHR;
++   }
++}
++
++static void
++wsi_hakios_surface_get_present_rectangles(const wsi_device *wsi,
++                                          const wsi_surface *surface,
++                                          uint32_t *count,
++                                          VkRect *rects)
++{
++   struct wsi_hakios_surface *s = (struct wsi_hakios_surface *)surface;
++   (void)wsi;
++
++   if (count)
++      *count = 1;
++   if (rects) {
++      rects[0].x = 0;
++      rects[0].y = 0;
++      rects[0].width = s->width;
++      rects[0].height = s->height;
++   }
++}
++
++static VkResult
++wsi_hakios_surface_create_swapchain(const wsi_device *wsi,
++                                    wsi_swapchain *swapchain,
++                                    const VkSwapchainCreateInfoKHR *create_info,
++                                    VkImage image_create_flags)
++{
++   struct wsi_hakios_swapchain *hs = (struct wsi_hakios_swapchain *)swapchain;
++   struct wsi_hakios_surface *surface = (struct wsi_hakios_surface *)swapchain->surface;
++   uint32_t image_count = create_info->imageCount;
++
++   hs->image_count = image_count;
++   hs->images = vk_calloc(&wsi->instance_alloc, image_count);
++   if (!hs->images)
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++
++   for (uint32_t i = 0; i < image_count; i++) {
++      struct wsi_hakios_image *img = &hs->images[i];
++      img->base.index = i;
++      img->base.size = sizeof(*img);
++      img->base.memory_index = 0;
++      img->base.samples = VK_SAMPLE_COUNT_1_BIT;
++      img->base.tiling = VK_IMAGE_TILING_OPTIMAL;
++      img->base.usage = image_create_flags;
++      img->base.format = create_info->imageFormat;
++      img->base.extent.width = surface->width;
++      img->base.extent.height = surface->height;
++
++      /* Create IOSurface with specified dimensions */
++      CFStringRef keys[2] = { kIOSurfaceWidth, kIOSurfaceHeight };
++      CFNumberRef vals[2] = {
++         CFNumberCreate(NULL, kCFNumberSInt32Type, &surface->width),
++         CFNumberCreate(NULL, kCFNumberSInt32Type, &surface->height)
++      };
++      CFDictionaryRef props = CFDictionaryCreate(kCFAllocatorDefault, (const void **) keys, (const void **) vals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++      img->iosurface = IOSurfaceCreate(props);
++      CFRelease(vals[0]); CFRelease(vals[1]);
++      if (props) CFRelease(props);
++      if (!img->iosurface) {
++         for (uint32_t j = 0; j < i; j++)
++            CFRelease(hs->images[j].iosurface);
++         vk_free(&wsi->instance_alloc, hs->images);
++         return VK_ERROR_OUT_OF_HOST_MEMORY;
++      }
++   }
++
++   return VK_SUCCESS;
++}
++
++static void
++wsi_hakios_swapchain_destroy(wsi_swapchain *swapchain)
++{
++   struct wsi_hakios_swapchain *hs = (struct wsi_hakios_swapchain *)swapchain;
++   for (uint32_t i = 0; i < hs->image_count; i++) {
++      if (hs->images[i].iosurface)
++         CFRelease(hs->images[i].iosurface);
++   }
++   vk_free(&swapchain->device->instance_alloc, hs->images);
++}
++
++static wsi_image *
++wsi_hakios_swapchain_get_wsi_image(wsi_swapchain *swapchain, uint32_t index)
++{
++   struct wsi_hakios_swapchain *hs = (struct wsi_hakios_swapchain *)swapchain;
++   if (index >= hs->image_count)
++      return NULL;
++   return &hs->images[index].base;
++}
++
++static VkResult
++wsi_hakios_swapchain_acquire_next_image(wsi_swapchain *swapchain,
++                                       uint64_t timeout_ns,
++                                       VkSemaphore semaphore,
++                                       uint32_t *image_index)
++{
++   struct wsi_hakios_swapchain *hs = (struct wsi_hakios_swapchain *)swapchain;
++   (void)timeout_ns;
++   (void)semaphore;
++
++   *image_index = hs->base.next_image % hs->image_count;
++   hs->base.next_image++;
++   return VK_SUCCESS;
++}
++
++static void
++wsi_hakios_swapchain_queue_present(wsi_swapchain *swapchain,
++                                   wsi_image *image,
++                                   const wsi_device_present_info *device_present_info)
++{
++    struct wsi_hakios_image *hi = (struct wsi_hakios_image *)image;
++    (void)device_present_info;
++
++    if (!hi->iosurface)
++       return;
++
++    io_service_t service = hakios_find_service();
++    if (service) {
++       struct hakios_flip flip_args = {
++          .surface = (uint32_t)IOSurfaceGetID(hi->iosurface),
++          .pad = 0,
++       };
++       hakios_call_method(service, HAKIOS_GPU_FLIP, &flip_args, sizeof(flip_args), NULL, 0);
++       IOObjectRelease(service);
++    }
++}
++
++/* Create a HakiOS surface from an IOSurface */
++static VkResult
++wsi_CreateHakiosSurface(const wsi_device *wsi,
++                        VkHakiosSurfaceCreateInfo *create_info,
++                        wsi_surface *surface)
++{
++   struct wsi_hakios_surface *s = vk_calloc(&wsi->instance_alloc, 1);
++   if (!s)
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++
++   s->iosurface = create_info->iosurface;
++   if (s->iosurface)
++      CFRetain(s->iosurface);
++
++   s->width = create_info->width ? create_info->width : (uint32_t)IOSurfaceGetWidth(s->iosurface);
++   s->height = create_info->height ? create_info->height : (uint32_t)IOSurfaceGetHeight(s->iosurface);
++
++   s->base.device = wsi;
++   s->base.type = VK_ICD_WSI_PLATFORM_HAKIOS;
++   s->base.destroy = wsi_hakios_surface_destroy;
++   s->base.get_support = wsi_hakios_surface_get_support;
++   s->base.get_capabilities2 = wsi_hakios_surface_get_capabilities2;
++   s->base.get_formats = wsi_hakios_surface_get_formats;
++   s->base.get_formats2 = wsi_hakios_surface_get_formats;
++   s->base.get_present_modes = wsi_hakios_surface_get_present_modes;
++   s->base.get_present_rectangles = wsi_hakios_surface_get_present_rectangles;
++   s->base.create_swapchain = wsi_hakios_surface_create_swapchain;
++
++   *surface = &s->base;
++   return VK_SUCCESS;
++}
++
++/* Platform init/finish */
++static struct wsi_hakios hakios_wsi;
++
++static void
++wsi_hakios_init_platform(struct wsi_device *wsi)
++{
++   hakios_wsi.base.size = sizeof(wsi_interface);
++   hakios_wsi.base.platform = VK_ICD_WSI_PLATFORM_HAKIOS;
++   hakios_wsi.base.destroy_surface = wsi_hakios_surface_destroy;
++   hakios_wsi.base.get_support = wsi_hakios_surface_get_support;
++   hakios_wsi.base.get_capabilities2 = wsi_hakios_surface_get_capabilities2;
++   hakios_wsi.base.get_formats = wsi_hakios_surface_get_formats;
++   hakios_wsi.base.get_formats2 = wsi_hakios_surface_get_formats;
++   hakios_wsi.base.get_present_modes = wsi_hakios_surface_get_present_modes;
++   hakios_wsi.base.get_present_rectangles = wsi_hakios_surface_get_present_rectangles;
++   hakios_wsi.base.create_swapchain = wsi_hakios_surface_create_swapchain;
++
++   wsi->wsi[VK_ICD_WSI_PLATFORM_HAKIOS] = &hakios_wsi.base;
++}
++
++static void
++wsi_hakios_finish_platform(struct wsi_device *wsi)
++{
++   wsi->wsi[VK_ICD_WSI_PLATFORM_HAKIOS] = NULL;
++}
++
++VkResult
++wsi_hakios_init_wsi(struct wsi_device *wsi_device,
++                    const VkAllocationCallbacks *alloc,
++                    VkPhysicalDevice physical_device)
++{
++   (void)alloc;
++   (void)physical_device;
++   wsi_hakios_init_platform(wsi_device);
++   return VK_SUCCESS;
++}
++
++void
++wsi_hakios_finish_wsi(struct wsi_device *wsi_device,
++                      const VkAllocationCallbacks *alloc)
++{
++   (void)alloc;
++   wsi_hakios_finish_platform(wsi_device);
++}
++
++#endif /* VK_USE_PLATFORM_HAKIOS */
+--- a/src/vulkan/wsi/wsi_common_private.h
++++ b/src/vulkan/wsi/wsi_common_private.h
+@@ -444,6 +444,23 @@
+ void wsi_headless_finish_wsi(struct wsi_device *wsi_device,
+                              const VkAllocationCallbacks *alloc);
+ 
++#ifdef VK_USE_PLATFORM_HAKIOS
++#include <IOSurface/IOSurface.h>
++
++typedef struct {
++   VkStructureType sType;
++   const void *pNext;
++   IOSurfaceRef iosurface;
++   uint32_t width, height;
++} VkHakiosSurfaceCreateInfo;
++
++VkResult wsi_hakios_init_wsi(struct wsi_device *wsi_device,
++                             const VkAllocationCallbacks *alloc,
++                             VkPhysicalDevice physical_device);
++void wsi_hakios_finish_wsi(struct wsi_device *wsi_device,
++                           const VkAllocationCallbacks *alloc);
++#endif
++
+ VK_DEFINE_NONDISP_HANDLE_CASTS(wsi_swapchain, base, VkSwapchainKHR,
+                                VK_OBJECT_TYPE_SWAPCHAIN_KHR)
+ 

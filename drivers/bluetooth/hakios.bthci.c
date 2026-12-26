@@ -50,9 +50,10 @@ extern void HakiosBluetoothAddress(const uint8_t *bt);  /* its local-mac-address
 extern void hakios_btsk_init(void);                     /* hakios.btsk.c: the Skywalk kernel pipe bluetoothd's packets go through */
 extern bool hakios_btsk_uuid(uuid_t out);
 extern void hakios_btsk_deliver(const uint8_t *bytes, unsigned length);
+extern void hakios_btsk_tx_ready(void);
 
 void hakios_bt_say(const char *format, ...) __printflike(1, 2);
-void hakios_bthci_from_host(const uint8_t *bytes, unsigned length);
+bool hakios_bthci_from_host(const uint8_t *bytes, unsigned length);
 bool hakios_bthci_start(const char *name, int (*send)(const uint8_t *, unsigned), int (*receive)(uint8_t *, unsigned, unsigned),
     void (*off)(void), const uint8_t *address, bool publish);
 
@@ -304,6 +305,7 @@ static LCK_GRP_DECLARE(bthci_lck_grp, "hakios-bthci");
 static LCK_MTX_DECLARE(txq_lock, &bthci_lck_grp);
 static uint8_t txq[BTHCI_TXQ];
 static unsigned txq_count;
+static bool txq_backpressured;
 static uint32_t txq_dropped;                    /* bytes that found the queue full */
 
 static bool
@@ -319,12 +321,19 @@ queue_locked(const uint8_t *bytes, size_t length)
 }
 
 /* H4 bytes the Skywalk channel's user wrote (hakios.btsk.c's sync_tx) */
-void
+bool
 hakios_bthci_from_host(const uint8_t *bytes, unsigned length)
 {
+	bool accepted;
 	lck_mtx_lock(&txq_lock);
-	(void)queue_locked(bytes, length);
+	accepted = length <= BTHCI_TXQ - txq_count;
+	if (accepted) {
+		(void)queue_locked(bytes, length);
+	} else {
+		txq_backpressured = true;
+	}
 	lck_mtx_unlock(&txq_lock);
+	return accepted;
 }
 
 /*
@@ -764,7 +773,10 @@ bridge(void)
 			memcpy(packet, txq, n);
 			memmove(txq, txq + n, have - n);
 			txq_count = have - n;
+			bool wake_tx = txq_backpressured;
+			txq_backpressured = false;
 			lck_mtx_unlock(&txq_lock);
+			if (wake_tx) hakios_btsk_tx_ready();
 			dump("out", packet, n, &said_out);
 			if (packet[0] == 0x01 && n >= 4 && (packet[2] >> 2) == 0x3f) {
 				uint8_t answer[80];
@@ -882,7 +894,7 @@ hakios_bthci_start(const char *name, int (*send)(const uint8_t *, unsigned), int
 		return false;
 	}
 	hakios_btsk_init();
-	say("%s: the bridge runs: bluetoothd may come\n", name);
+	say("%s: the bridge runs with TX backpressure: bluetoothd may come\n", name);
 	bridge();
 	return true;
 }

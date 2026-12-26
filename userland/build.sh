@@ -445,7 +445,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 		if [ -n "${TURNIP:-}" ]; then
 			# Turnip and its smallest whole round (src/vk_test.c): built by tools/mk-turnip.sh into the Mesa tree's out/
 			M=../xnu-deps/build/mesa/out
-			[ -f $M/libvulkan_freedreno.dylib ] || ../tools/mk-turnip.sh
+			../tools/mk-turnip.sh
 			$DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -o obj/vk_test src/vk_test.c
 			$DYN -I../xnu-deps/build/mesa/mesa-25.0.7/include -o obj/vk_host_image_probe src/vk_host_image_probe.c
 			cp $M/libvulkan_freedreno.dylib obj/

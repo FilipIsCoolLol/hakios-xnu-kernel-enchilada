@@ -1,8 +1,8 @@
 #!/bin/bash
 # Build UniXNU's Metal on Vulkan for the iOS 16.5 userland: AdrenoMetal's frontend (the Metal objects, MIT) over its
 # bridge to steelbrain's metal2vulkan runtime (Rust; LGPL-3.0+/GPL-2.0+), whose Vulkan is Turnip (tools/mk-turnip.sh).
-# Both sources at the revisions UniXNU qualified, metal2vulkan with AdrenoMetal's 30 patches; on top, what iOS 16.5
-# needs (tools/m2v/: two names of the iPadOS 17 SDK, and the size check of Metal's _MTLDevice).
+# Both sources at the pinned revisions below, with the cumulative Enchilada patches in tools/m2v/.
+# These include the upstream bridge patches, iOS 16.5 compatibility and the local GPU work.
 #
 # What comes out, in xnu-deps/build/m2v/out/: frontend.o and libadreno_metal_bridge.a, linked into a program or the
 # Metal plug-in (with -framework Foundation Metal IOSurface CoreFoundation -lc++), whose native_bridge_metal_open()
@@ -30,9 +30,9 @@ fetch() {       # repository, revision, directory, patches...
 	fi
 	[ "$(git -C $dir rev-parse HEAD)" = $rev ] || { echo "mk-m2v.sh: $dir is not at $rev" >&2; exit 1; }
 }
-fetch https://github.com/UniXNU/AdrenoMetal.git $AM_PIN AdrenoMetal $ROOT/tools/m2v/adrenometal-ios16.patch
+fetch https://github.com/UniXNU/AdrenoMetal.git $AM_PIN AdrenoMetal $ROOT/tools/m2v/adrenometal-enchilada.patch
 A=$B/AdrenoMetal
-fetch https://github.com/steelbrain/metal2vulkan.git $M2V_PIN metal2vulkan $A/bridge/patches/00*.patch $ROOT/tools/m2v/metal2vulkan-hakios.patch
+fetch https://github.com/steelbrain/metal2vulkan.git $M2V_PIN metal2vulkan $ROOT/tools/m2v/metal2vulkan-enchilada.patch
 S=$B/metal2vulkan
 
 # the bridge: the runtime behind a C interface, as UniXNU's scripts/build-adreno-metal-bridge.py builds it

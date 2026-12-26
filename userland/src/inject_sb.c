@@ -747,13 +747,23 @@ gpu_draws(void)
 	/* ... or through Metal (boot-arg metal=1 with the GPU kept: HakiosMetal.bundle, an image built with METAL_PLUGIN) */
 	if (access("/redwood/lib/HakiosMetal.bundle/HakiosMetal", R_OK) == 0 &&
 	    sysctlbyname("kern.bootargs", arguments, &size, NULL, 0) == 0) {
+		bool wanted = false;
+
 		for (argument = arguments; (argument = strstr(argument, "metal=")) != NULL; argument += 6) {
 			if ((argument == arguments || argument[-1] == ' ') && argument[6] != '0') {
-				gpu = IOServiceGetMatchingService(0, IOServiceMatching("HakiosGPU"));
-				if (gpu != 0) {
-					IOObjectRelease(gpu);
-					return true;
-				}
+				wanted = true;
+			}
+		}
+		for (argument = arguments; !wanted && (argument = strstr(argument, "enchilada_gpu_render=")) != NULL; argument += 21) {
+			if ((argument == arguments || argument[-1] == ' ') && (argument[21] == 'M' || argument[21] == 'm')) {
+				wanted = true;
+			}
+		}
+		if (wanted) {
+			gpu = IOServiceGetMatchingService(0, IOServiceMatching("HakiosGPU"));
+			if (gpu != 0) {
+				IOObjectRelease(gpu);
+				return true;
 			}
 		}
 	}

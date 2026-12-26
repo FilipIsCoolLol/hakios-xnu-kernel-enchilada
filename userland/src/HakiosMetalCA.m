@@ -2112,6 +2112,7 @@ extern const void *(*native_bridge_metal_variant_hook)(const char *, const char 
 static const void *hm_m2v_variant(const char *name, const char *label, const char *pipeline, int vertex, size_t *length);
 
 static char hm_m2v_cache_dir[1024]; /* selected writable cache, shared by runtime and diagnostics */
+static pthread_mutex_t hm_m2v_stderr_lock = PTHREAD_MUTEX_INITIALIZER;
 static char hm_m2v_last_stderr[400];   /* the last line of Turnip's or the runtime's that said error, refused or warning */
 
 static void
@@ -2127,6 +2128,13 @@ hm_boot_arg_set(const char *what)
 	size_t size = sizeof(args) - 1;
 
 	return sysctlbyname("kern.bootargs", args, &size, NULL, 0) == 0 && strstr(args, what) != NULL;
+}
+
+static bool
+hm_metal2vulkan_requested(void)
+{
+	return hm_boot_arg_set("metal_m2v=1") || hm_boot_arg_set("enchilada_gpu_render=MT") ||
+	       hm_boot_arg_set("enchilada_gpu_render=mt");
 }
 
 - (instancetype)initWithAcceleratorPort:(io_service_t)port
@@ -2150,11 +2158,11 @@ hm_boot_arg_set(const char *what)
 
 	/* (hakios) metal_m2v=1: the device is UniXNU's Metal on Vulkan instead (AdrenoMetal's frontend over metal2vulkan
 	 * over Turnip, tools/mk-m2v.sh; linked in by userland/build.sh M2V=1): its own objects, from the device down */
-	if (hm_boot_arg_set("metal_m2v=1") && native_bridge_metal_open == NULL) {
+	if (hm_metal2vulkan_requested() && native_bridge_metal_open == NULL) {
 		hm_print("metal2vulkan was requested, but the bridge is not linked; device unavailable\n");
 		return nil;
 	}
-	if (native_bridge_metal_open != NULL && hm_boot_arg_set("metal_m2v=1")) {
+	if (native_bridge_metal_open != NULL && hm_metal2vulkan_requested()) {
 		/* boot-arg tu_debug=FLAGS[,FLAGS]: Turnip's TU_DEBUG in the window server (sysmem, gmem, forcebin, ...) */
 		{
 			char args[1024] = "", value[64] = "";
@@ -2168,7 +2176,7 @@ hm_boot_arg_set(const char *what)
 				hm_print("metal2vulkan: TU_DEBUG=%s\n", value);
 			}
 		}
-		/* Turnip's and the runtime's own messages (stderr) into this log: the first 200 lines */
+		/* Keep late failure messages visible after the startup log budget is exhausted. */
 		{
 			static int pipe_fds[2];
 
@@ -2181,9 +2189,10 @@ hm_boot_arg_set(const char *what)
 					FILE *in = fdopen(pipe_fds[0], "r");
 					char line[400];
 					int lines = 0;
+					unsigned failures = 0;
 
 					while (in != NULL && fgets(line, sizeof(line), in) != NULL) {
-						/* each distinct line once (digits aside), at most 120 of them */
+						/* Normal messages are deduplicated and bounded; failure messages have a separate budget. */
 						static uint32_t seen[512];
 						static int distinct;
 						uint32_t h = 2166136261u;
@@ -2195,11 +2204,19 @@ hm_boot_arg_set(const char *what)
 							if (seen[i] == h) { fresh = false; break; }
 						}
 						if (fresh && distinct < 512) seen[distinct++] = h;
-						if (fresh && (lines++ < 40 || ((strstr(line, "metal2vulkan:") != NULL || strstr(line, "TU: ") != NULL) && distinct < 160))) {
+						bool failure = strcasestr(line, "fatal") || strcasestr(line, "assert") ||
+						    strcasestr(line, "exception") || strcasestr(line, "terminat") ||
+						    strcasestr(line, "watchdog") || strcasestr(line, "device lost");
+						if (failure && failures < 64) {
+							hm_print("stderr failure: %s", line);
+							if (++failures == 64) hm_print("stderr failure budget reached; latest failure remains in status\n");
+						} else if (fresh && (lines++ < 40 || ((strstr(line, "metal2vulkan:") != NULL || strstr(line, "TU: ") != NULL) && distinct < 160))) {
 							hm_print("stderr: %s", line);
 						}
-						if (strcasestr(line, "error") || strcasestr(line, "refus") || strcasestr(line, "warn")) {
+						if (failure || strcasestr(line, "error") || strcasestr(line, "refus") || strcasestr(line, "warn")) {
+							pthread_mutex_lock(&hm_m2v_stderr_lock);
 							strlcpy(hm_m2v_last_stderr, line, sizeof(hm_m2v_last_stderr));
+							pthread_mutex_unlock(&hm_m2v_stderr_lock);
 						}
 					}
 				});
@@ -2262,8 +2279,12 @@ hm_boot_arg_set(const char *what)
 							hm_print("m2v-perf: %s\n", line);
 					}
 
-					if (hm_m2v_last_stderr[0] != 0) {
-						hm_print("metal2vulkan: last stderr: %s", hm_m2v_last_stderr);
+					char last_stderr[sizeof(hm_m2v_last_stderr)];
+					pthread_mutex_lock(&hm_m2v_stderr_lock);
+					strlcpy(last_stderr, hm_m2v_last_stderr, sizeof(last_stderr));
+					pthread_mutex_unlock(&hm_m2v_stderr_lock);
+					if (last_stderr[0] != 0) {
+						hm_print("metal2vulkan: last stderr: %s", last_stderr);
 					}
 					/* the GPU trace (m2v_utrace=1): each kind of event since the last status, counted, at the 16th to the
 					 * 34th status (the gestures), the 30 commonest */

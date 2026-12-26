@@ -124,6 +124,7 @@ has_hfs_data(void)
  for (char *p = args; *p; p++)
   if ((p == args || p[-1] == ' ') && (strncmp(p, "var_hfs=", 8) == 0 ||
       (strncmp(p, "var_mode=ufs", 12) == 0 && (p[12] == 0 || p[12] == ' ')) ||
+      (strncmp(p, "enchilada_var=ufs", 17) == 0 && (p[17] == 0 || p[17] == ' ')) ||
       (strncmp(p, "enchilada_ufs_boot=1", 20) == 0 && (p[20] == 0 || p[20] == ' ')))) return 1;
  return 0;
 }

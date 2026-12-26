@@ -299,15 +299,15 @@ syncobj_poll(struct syncobj *s)
 	s->pending = kept;
 }
 
-static void
+static bool
 syncobj_add(struct syncobj *s, uint64_t point, uint32_t fence)
 {
 	if (s->pending == PENDING) {
 		syncobj_poll(s);
 	}
 	if (s->pending == PENDING) {
-		/* (full: the oldest is waited for, its point taken as reached) */
-		fence_done(s->on_the_way[0].fence, now_ns() + 10000000000LL);
+		/* A timed-out GPU fence must not be reported as signalled. */
+		if (!fence_done(s->on_the_way[0].fence, now_ns() + 10000000000LL)) return false;
 		if (s->on_the_way[0].point > s->reached) s->reached = s->on_the_way[0].point;
 		memmove(&s->on_the_way[0], &s->on_the_way[1], (PENDING - 1) * sizeof(s->on_the_way[0]));
 		s->pending--;
@@ -315,6 +315,7 @@ syncobj_add(struct syncobj *s, uint64_t point, uint32_t fence)
 	s->on_the_way[s->pending].point = point;
 	s->on_the_way[s->pending].fence = fence;
 	s->pending++;
+	return true;
 }
 
 int
@@ -432,10 +433,12 @@ drmSyncobjTimelineWait(int fd, uint32_t *handles, uint64_t *points, unsigned cou
 
 			if (s == NULL) {
 				pthread_mutex_unlock(&syncobj_lock);
+				errno = EINVAL;
 				return -EINVAL;
 			}
-			syncobj_poll(s);
-			for (unsigned k = 0; k < s->pending; k++) {
+			/* Availability needs only the submitted fence, not a round trip to the GPU. */
+			if (s->reached < point && !(flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE)) syncobj_poll(s);
+			for (unsigned k = 0; s->reached < point && k < s->pending; k++) {
 				if (s->on_the_way[k].point >= point) {
 					on_the_way = true;
 					if (!have_fence || (int32_t)(s->on_the_way[k].fence - wait_fence) < 0) wait_fence = s->on_the_way[k].fence;
@@ -461,6 +464,7 @@ drmSyncobjTimelineWait(int fd, uint32_t *handles, uint64_t *points, unsigned cou
 		}
 		if (unknown != 0 && !(flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT)) {
 			pthread_mutex_unlock(&syncobj_lock);
+			errno = EINVAL;
 			return -EINVAL;
 		}
 		if (now_ns() >= deadline) {
@@ -484,6 +488,8 @@ drmSyncobjTimelineWait(int fd, uint32_t *handles, uint64_t *points, unsigned cou
 		}
 	}
 	pthread_mutex_unlock(&syncobj_lock);
+	/* Mesa tests errno, as it does after Linux's DRM ioctl. */
+	errno = ETIME;
 	return result;
 }
 
@@ -516,7 +522,10 @@ drmSyncobjTransfer(int fd, uint32_t dst, uint64_t dst_point, uint32_t src, uint6
 	} else {
 		for (unsigned k = 0; k < s->pending; k++) {
 			if (s->on_the_way[k].point >= want) {
-				syncobj_add(d, to, s->on_the_way[k].fence);
+				if (!syncobj_add(d, to, s->on_the_way[k].fence)) {
+					pthread_mutex_unlock(&syncobj_lock);
+					return -ETIME;
+				}
 				break;
 			}
 		}
@@ -538,13 +547,14 @@ submit_with_syncobjs(struct drm_msm_gem_submit *submit, unsigned long size)
 	const uint32_t nout = (submit->flags & MSM_SUBMIT_SYNCOBJ_OUT) ? submit->nr_out_syncobjs : 0;
 	int error;
 
-	/* what it waits for first (this queue's own submissions are in order on the one ring anyway) */
+	/* shortcut: one ordered GPU ring; use kernel fence dependencies if multiple rings are added. */
 	for (uint32_t i = 0; i < nin; i++) {
 		const struct drm_msm_gem_submit_syncobj *x = (const void *)((const uint8_t *)in + i * stride);
 		uint32_t h = x->handle;
 		uint64_t p = x->point;
 		int r = drmSyncobjTimelineWait(0, &h, &p, 1, now_ns() + 10000000000LL,
-		    DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT, NULL);
+		    DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT |
+		    DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE, NULL);
 		if (r != 0) return r;
 		if (x->flags & MSM_SUBMIT_SYNCOBJ_RESET) drmSyncobjReset(0, &h, 1);
 	}
@@ -568,7 +578,10 @@ submit_with_syncobjs(struct drm_msm_gem_submit *submit, unsigned long size)
 		struct syncobj *s = syncobj_of(x->handle);
 		if (s == NULL) continue;
 		if (x->point == 0) s->reached = 0, s->pending = 0;   /* a binary one: what it holds now is this submission */
-		syncobj_add(s, x->point != 0 ? x->point : 1, submit->fence);
+		if (!syncobj_add(s, x->point != 0 ? x->point : 1, submit->fence)) {
+			pthread_mutex_unlock(&syncobj_lock);
+			return -ETIME;
+		}
 	}
 	pthread_cond_broadcast(&syncobj_submitted);
 	pthread_mutex_unlock(&syncobj_lock);

@@ -1,0 +1,4 @@
+# Commands run by the launchd job com.hakios.demo: Metal on Vulkan (M2V) with Turnip
+# Runs the m2v_test if present, then cputop
+/redwood/bin/m2v_test
+/redwood/bin/cputop 10 &

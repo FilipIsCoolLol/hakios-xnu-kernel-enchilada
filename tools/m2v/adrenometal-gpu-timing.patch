@@ -1,0 +1,62 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -174,7 +174,7 @@
+ static Timed gTimePipeline,gTimeLibrary,gTimeFunction,gTimeEncodeToCommit;
+ // Where a frame's time goes, as histograms over power-of-two millisecond buckets (<1, <2, <4 ... <256, more): commit to completion of the
+ // command buffers that hold a full-screen pass (a frame's), of every other one, and a frame's encoding (creation to commit).
+-static std::atomic<uint64_t> gHistFrameGpu[10],gHistOtherGpu[10],gHistFrameEncode[10];
++static std::atomic<uint64_t> gHistFrameGpu[10],gHistOtherGpu[10],gHistFrameEncode[10],gHistGpuExecution[10];
+ static void histAdd(std::atomic<uint64_t> *bins,uint64_t us) {unsigned b=0;const uint64_t ms=us/1000;while(b<9 && ms>=(1ull<<b))++b;bins[b]++;}
+ static Timed gTimeCompile;                     // the system compiler's requests (codeGenRequest), the shader cache's misses
+ static std::atomic<uint64_t> gCompileCached;   // requests the shader cache answered
+@@ -184,7 +184,7 @@
+ static Timed gTimeSurfaceFlush;
+ static std::atomic<uint64_t> gSurfaceFlushBytes,gSurfaceFlushDuplicates;
+ struct EncodedWork {uint32_t passes,draws,dispatches,blits;uint64_t pixels;};
+-struct CommitRecord {uint64_t committedUs=0,callbackUs=0,ageUs=0;int64_t scheduledUs=-1;uint32_t index=0;EncodedWork work={};};
++struct CommitRecord {uint64_t committedUs=0,callbackUs=0,ageUs=0,gpuUs=0;int64_t scheduledUs=-1;uint32_t index=0;EncodedWork work={};};
+ static CommitRecord gCommitRing[32];
+ // Where the time between two render commits goes, by how long that interval was: [0] under 11 ms, [1] to 16.7, [2] to 33, [3] to 200 ms
+ // (longer ones are idle). pg = the earlier render buffer's commit-to-callback, enc = this buffer's creation-to-commit, res = what is left
+@@ -3313,6 +3313,10 @@
+  NBCommandBuffer *commandBuffer=(__bridge_transfer NBCommandBuffer *)context;
+  {
+   const uint64_t took=nowUs()-commandBuffer.committedUs;
++  const double gpuStart=nmb_command_buffer_gpu_time(commandBuffer.handle,false);
++  const double gpuEnd=nmb_command_buffer_gpu_time(commandBuffer.handle,true);
++  const uint64_t gpuUs=gpuStart>0 && gpuEnd>=gpuStart?(uint64_t)((gpuEnd-gpuStart)*1000000.0):0;
++  if(gpuUs)histAdd(gHistGpuExecution,gpuUs);
+   {
+    const bool frame=commandBuffer->encodedWork.pixels>=2000000;
+    histAdd(frame?gHistFrameGpu:gHistOtherGpu,took);
+@@ -3323,7 +3327,7 @@
+   std::lock_guard<std::mutex> lock(gCommitLock);
+   CommitRecord &r=gCommitRing[commandBuffer.commitIndex%32];
+   if(r.index==commandBuffer.commitIndex) {
+-   r.callbackUs=took;
++   r.callbackUs=took;r.gpuUs=gpuUs;
+    {
+     traceStartWriter();traceNote(commandBuffer->createTid);
+     if(commandBuffer->commitTid!=commandBuffer->createTid)traceNote(commandBuffer->commitTid);
+@@ -4764,9 +4768,9 @@
+   (unsigned long long)gTimeFunction.count.load(),ms(gTimeFunction.total.load()),ms(gTimeFunction.slowest.load()));
+  row("G commit-to-complete n=%llu total=%llums max=%llums mean=%lluus",(unsigned long long)gTimeEncodeToCommit.count.load(),ms(gTimeEncodeToCommit.total.load()),
+   ms(gTimeEncodeToCommit.slowest.load()),(unsigned long long)(gTimeEncodeToCommit.count.load()?gTimeEncodeToCommit.total.load()/gTimeEncodeToCommit.count.load():0));
+- for(int k=0;k<3;k++) {
+-  const std::atomic<uint64_t> *bins=k==0?gHistFrameGpu:k==1?gHistOtherGpu:gHistFrameEncode;
+-  row("H %s <1=%llu <2=%llu <4=%llu <8=%llu <16=%llu <32=%llu <64=%llu <128=%llu <256=%llu more=%llu",k==0?"frame-gpu":k==1?"other-gpu":"frame-enc",
++ for(int k=0;k<4;k++) {
++  const std::atomic<uint64_t> *bins=k==0?gHistFrameGpu:k==1?gHistOtherGpu:k==2?gHistFrameEncode:gHistGpuExecution;
++  row("H %s <1=%llu <2=%llu <4=%llu <8=%llu <16=%llu <32=%llu <64=%llu <128=%llu <256=%llu more=%llu",k==0?"frame-ctc":k==1?"other-ctc":k==2?"frame-enc":"gpu-exec",
+    (unsigned long long)bins[0].load(),(unsigned long long)bins[1].load(),(unsigned long long)bins[2].load(),(unsigned long long)bins[3].load(),
+    (unsigned long long)bins[4].load(),(unsigned long long)bins[5].load(),(unsigned long long)bins[6].load(),(unsigned long long)bins[7].load(),
+    (unsigned long long)bins[8].load(),(unsigned long long)bins[9].load());
+@@ -4922,7 +4926,7 @@
+    if(r.index!=newest-k)continue;
+    row("K%u t=%llu.%03llus rp%u dr%u kpx%llu cs%u bl%u ctc=%lluus",r.index,(unsigned long long)(r.committedUs/1000000),(unsigned long long)((r.committedUs/1000)%1000),
+     r.work.passes,r.work.draws,(unsigned long long)(r.work.pixels>>10),r.work.dispatches,r.work.blits,(unsigned long long)r.callbackUs);
+-   if(k<4)row("E%u age=%lluus scheduled=%lldus",r.index,(unsigned long long)r.ageUs,(long long)r.scheduledUs);
++   if(k<4)row("E%u age=%lluus scheduled=%lldus gpu=%lluus",r.index,(unsigned long long)r.ageUs,(long long)r.scheduledUs,(unsigned long long)r.gpuUs);
+   }
+  }
+  return at;

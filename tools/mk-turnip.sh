@@ -20,6 +20,10 @@ grep -q with_freedreno_vk mesa-$VERSION/meson.build ||
 	{ echo "mk-turnip.sh: the tree has not got turnip-darwin.patch: tools/mk-mesa.sh again" >&2; exit 1; }
 command -v glslangValidator >/dev/null || { echo "mk-turnip.sh: no glslangValidator (apt: glslang-tools)" >&2; exit 1; }
 export PATH=$B/venv/bin:$PATH
+for f in hakios.drm.c xf86drm.h; do
+	cmp -s "$ROOT/tools/mesa/hakios-drm/$f" "mesa-$VERSION/src/hakios-drm/$f" ||
+		cp "$ROOT/tools/mesa/hakios-drm/$f" "mesa-$VERSION/src/hakios-drm/$f"
+done
 [ -f $BUILD/build.ninja ] || meson setup $BUILD mesa-$VERSION --cross-file cross.ini --wrap-mode=nofallback \
 	--prefix=/redwood --libdir=lib --buildtype=release -Db_ndebug=true \
 	-Dplatforms= -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=msm -Dopengl=false -Dgles1=disabled \

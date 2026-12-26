@@ -89,10 +89,20 @@ boot_arg(const char *name)
 		}
 	}
 	for (char *p = args; *p; p++) {
-		if ((p == args || p[-1] == ' ') && strncmp(p, "enchilada_ufs_boot=1", 20) == 0 &&
+		int word = p == args || p[-1] == ' ';
+
+		if (word && strncmp(p, "enchilada_ufs_boot=1", 20) == 0 &&
 		    (p[20] == 0 || p[20] == ' ')) {
 			if (strcmp(name, "root_apfs") == 0) return "ufs_darwin";
 			if (strcmp(name, "var_hfs") == 0) return "ufs_darwin_data";
+		}
+		if (word && strcmp(name, "var_mode") == 0) {
+			if (strncmp(p, "enchilada_var=ufs", 17) == 0 && (p[17] == 0 || p[17] == ' ')) return "ufs";
+			if (strncmp(p, "enchilada_var=ram", 17) == 0 && (p[17] == 0 || p[17] == ' ')) return "ram";
+		}
+		if (word && strcmp(name, "root_apfs") == 0 &&
+		    strncmp(p, "enchilada_root=ufs", 18) == 0 && (p[18] == 0 || p[18] == ' ')) {
+			return "ufs_darwin";
 		}
 	}
 	return NULL;

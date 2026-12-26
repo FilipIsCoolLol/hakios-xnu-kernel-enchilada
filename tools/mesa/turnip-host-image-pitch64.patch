@@ -1,0 +1,21 @@
+--- a/src/freedreno/fdl/fd6_layout.c
++++ b/src/freedreno/fdl/fd6_layout.c
+@@ -203,6 +203,18 @@
+    if (explicit_layout) {
+       offset = explicit_layout->offset;
+       layout->pitch0 = explicit_layout->pitch;
++#if defined(__APPLE__)
++      /* Darwin host-pointer imports (IOSurface) pad their rows to 64 bytes only,
++       * while pitchalign + 6 asks for 64 * cpp. The TEX_CONST PITCH field is
++       * plain bytes and PITCHALIGN 0 accepts any 64-byte-aligned stride (the 2D
++       * blit engine's SP_PS_2D_SRC_PITCH has the same 64-byte unit), so take it
++       * for these single-level linear host images instead of refusing them to a
++       * shadow. */
++      if (mip_levels == 1 && layout->tile_mode == 0 &&
++          align(layout->pitch0, 64) == layout->pitch0)
++         layout->pitchalign = 6;
++      else
++#endif
+       if (align(layout->pitch0, 1 << layout->pitchalign) != layout->pitch0)
+          return false;
+    }

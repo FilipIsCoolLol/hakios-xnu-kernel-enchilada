@@ -1,5 +1,7 @@
 # HakiOS
 
+**OnePlus 6 migration branch:** the migrated XNU 12377.121.6 source and current Metal/Vulkan work are under [migration/](migration/README.md). That guide describes the tested boot, the source snapshots and remaining limitations. The legacy build described below targets XNU 8796.
+
 English · [中文](README.zh.md) · [Українська](README.uk.md)
 
 **Apple's open-source Darwin kernel (XNU, xnu-8796.121.2) on Android phones**, the way Android is Linux on phones: a boot loader of its
@@ -9,7 +11,7 @@ Android.
 
 **Documentation:** [docs/](docs/index.md), and the site, [hackios-web.vercel.app](https://hackios-web.vercel.app).
 
-**News, 27 November 2026:** iOS now boots on the OnePlus 6 (128/8). With working multitouch, volume and power buttons, and no GPU aceleration.
+**Enchilada update, 26 December 2026:** the migrated kernel boots iOS with Metal rendering through metal2vulkan and Turnip on Adreno 630, using DPU display flipping. The user confirmed working App Library blur, app transitions and sound. Heavier UI scenes still slow down; complete Metal API compatibility and a fixed minimum frame rate have not been established. See the [current test results](migration/GPU-STATUS.md).
 [Metal on the Adreno](docs/reference/metal.md),
 [the measurements](docs/reference/metal-measurements.md).
 
