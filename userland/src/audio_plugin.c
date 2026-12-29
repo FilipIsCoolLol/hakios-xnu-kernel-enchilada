@@ -342,12 +342,42 @@ release(__unused void *driver)
 	return 1;
 }
 
+/* The audio server can enumerate Codec during the speaker startup sequence. */
+static void *
+codec_ready(void *context)
+{
+	AudioServerPlugInHostRef server = context;
+	const AudioObjectPropertyAddress changed[] = {
+		{ kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal, 0 },
+		{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeInput, 0 },
+	};
+	for (unsigned i = 0; i < 300; i++) {
+		usleep(100000);
+		if (access("/dev/hakios-mic", R_OK) == 0) {
+			OSStatus status = server->PropertiesChanged(server, OBJECT_CODEC, 2, changed);
+			say("hakios: audio: Codec input ready, HAL notification status %d\n", (int)status);
+			return NULL;
+		}
+	}
+	say("hakios: audio: Codec input unavailable after 30 seconds\n");
+	return NULL;
+}
+
 static OSStatus
 initialize(__unused AudioServerPlugInDriverRef driver, AudioServerPlugInHostRef the_host)
 {
 	mach_timebase_info_data_t timebase;
 
 	host = the_host;
+	if (the_host && access("/dev/hakios-mic", R_OK) != 0) {
+		pthread_t thread;
+		if (pthread_create(&thread, NULL, codec_ready, (void *)the_host) == 0)
+			pthread_detach(thread);
+		else
+			say("hakios: audio: could not watch for Codec input\n");
+	} else if (the_host) {
+		say("hakios: audio: Codec input ready at HAL startup\n");
+	}
 	mach_timebase_info(&timebase);
 	ticks_per_frame = 1e9 * timebase.denom / timebase.numer / HAKIOS_AUDIO_RATE;
 	sink = open(HAKIOS_AUDIO_DEVICE, O_WRONLY);
@@ -549,11 +579,14 @@ property(AudioObjectID object, const AudioObjectPropertyAddress *address, UInt32
 			WORD(0);
 			break;
 		case kAudioDevicePropertyDeviceIsAlive:
-			WORD(1);
+			WORD(d->object != OBJECT_CODEC || access("/dev/hakios-mic", R_OK) == 0);
 			break;
 		case kAudioDevicePropertyDeviceCanBeDefaultDevice:
+			WORD(scope == kAudioObjectPropertyScopeInput ?
+			    d->object == OBJECT_CODEC && access("/dev/hakios-mic", R_OK) == 0 : d->output != 0);
+			break;
 		case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
-			WORD(d->output != 0);
+			WORD(scope != kAudioObjectPropertyScopeInput && d->output != 0);
 			break;
 		case kAudioDevicePropertyDeviceIsRunning:
 			WORD(d->running != 0);
@@ -833,23 +866,23 @@ set_property_data(AudioServerPlugInDriverRef driver, AudioObjectID object, pid_t
  */
 static int mic = -1;
 static UInt64 mic_frames, mic_heard, mic_short;
-static int mic_peak;
 
-static void
+
+static Boolean
 codec_open(void)
 {
 	mic = open("/dev/hakios-mic", O_RDONLY | O_NONBLOCK);
 	mic_frames = mic_heard = mic_short = 0;
-	mic_peak = 0;
 	say("hakios: audio: the microphone is listened to (/dev/hakios-mic: %s)\n", mic < 0 ? strerror(errno) : "open");
+	return mic >= 0;
 }
 
 static void
 codec_close(void)
 {
-	say("hakios: audio: the microphone stops: %llu.%02llu s asked for, %llu.%02llu s of it from the kernel (peak %d of 32768), "
+	say("hakios: audio: the microphone stops: %llu.%02llu s asked for, %llu.%02llu s of it from the kernel, "
 	    "%llu reads short\n", mic_frames / HAKIOS_AUDIO_RATE, mic_frames % HAKIOS_AUDIO_RATE * 100 / HAKIOS_AUDIO_RATE,
-	    mic_heard / HAKIOS_AUDIO_RATE, mic_heard % HAKIOS_AUDIO_RATE * 100 / HAKIOS_AUDIO_RATE, mic_peak, mic_short);
+	    mic_heard / HAKIOS_AUDIO_RATE, mic_heard % HAKIOS_AUDIO_RATE * 100 / HAKIOS_AUDIO_RATE, mic_short);
 	if (mic >= 0) {
 		close(mic);
 	}
@@ -865,11 +898,6 @@ codec_read(int16_t *samples, UInt32 frames)
 	if (have > 0 && mic_heard == 0) {
 		say("hakios: audio: the microphone's first samples, %llu.%02llu s after the input started\n",
 		    mic_frames / HAKIOS_AUDIO_RATE, mic_frames % HAKIOS_AUDIO_RATE * 100 / HAKIOS_AUDIO_RATE);
-	}
-	for (UInt32 i = 0; i < have; i++) {
-		int v = samples[i] < 0 ? -samples[i] : samples[i];
-
-		mic_peak = v > mic_peak ? v : mic_peak;
 	}
 	if (have < frames) {
 		memset(samples + have, 0, (size_t)(frames - have) * 2);
@@ -888,15 +916,16 @@ start_io(__unused AudioServerPlugInDriverRef driver, AudioObjectID object, __unu
 		return kAudioHardwareBadObjectError;
 	}
 	pthread_mutex_lock(&lock);
+	if (d->running == 0 && d->object == OBJECT_CODEC && !codec_open()) {
+		pthread_mutex_unlock(&lock);
+		return kAudioHardwareIllegalOperationError;
+	}
 	if (d->running++ == 0) {
 		d->anchor = mach_absolute_time();
 		d->periods = 0;
 		if (d->output != 0) {
 			written = refused = 0;
 			say("hakios: audio: playing\n");
-		}
-		if (d->object == OBJECT_CODEC) {
-			codec_open();
 		}
 	}
 	pthread_mutex_unlock(&lock);

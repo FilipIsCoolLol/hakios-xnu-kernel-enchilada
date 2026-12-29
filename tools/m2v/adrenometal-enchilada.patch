@@ -165,3 +165,28 @@ index aec500dcd2707be231767be91a205d5fec65259a..e6b3b236c709c6e6a2efece4c57d5bd5
    }
   }
   return at;
+
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -3099,9 +3099,17 @@
+ }
+ - (void)addScheduledHandler:(MTLCommandBufferHandler)block {if(block)@synchronized(self){[_scheduledHandlers addObject:[block copy]];}}
+ - (void)addCompletedHandler:(MTLCommandBufferHandler)block {if(block)@synchronized(self){[_completedHandlers addObject:[block copy]];}}
+-// A drawable (RenderBox's CAMetalLayer path) is presented once the GPU has written it: this runtime's scheduling comes before completion.
+-- (void)presentDrawable:(id<MTLDrawable>)drawable {[self addCompletedHandler:^(id<MTLCommandBuffer>){[drawable present];}];}
+-- (void)presentDrawable:(id<MTLDrawable>)drawable atTime:(CFTimeInterval)time {[self addCompletedHandler:^(id<MTLCommandBuffer>){[drawable presentAtTime:time];}];}
++// A failed submission may leave the drawable partially written.
++- (void)presentDrawable:(id<MTLDrawable>)drawable {
++ [self addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
++  if (buffer.status == MTLCommandBufferStatusCompleted) [drawable present];
++ }];
++}
++- (void)presentDrawable:(id<MTLDrawable>)drawable atTime:(CFTimeInterval)time {
++ [self addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
++  if (buffer.status == MTLCommandBufferStatusCompleted) [drawable presentAtTime:time];
++ }];
++}
+ - (void)enqueue {}
+ - (void)event:(id<MTLEvent>)event value:(uint64_t)value signal:(bool)signal {
+  if(![(id)event isKindOfClass:[NBEvent class]]){[self refuse:@"foreign event"];return;}

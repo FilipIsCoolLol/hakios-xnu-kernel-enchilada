@@ -47,9 +47,12 @@
 #include <vm/vm_kern.h>
 #include <vm/vm_kern_xnu.h>
 #include "enchilada_defaults.h"
+#include "scm.h"
 
 extern kern_return_t thread_terminate(thread_t thread);
 extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+extern vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
+extern uint64_t hakios_normal_nc_lo, hakios_normal_nc_hi;
 extern uint64_t kvtophys(vm_offset_t va);
 extern lck_mtx_t hakios_smmu_lock;
 extern void loader_log_putc(char c);
@@ -172,6 +175,7 @@ static struct {
 } space;
 static vm_offset_t pool;                /* POOL_PAGES of ours */
 static uint64_t pool_dsp;               /* where the pool is for the DSP when no SMMU translates (its physical address) */
+static uint32_t pool_bytes = POOL_PAGES * 4096;
 static uint32_t pool_used = CALL_BYTES; /* what apps_mem has given the DSP, behind the calls' part */
 
 static bool
@@ -365,6 +369,87 @@ space_off(void)
 	space.on = false;
 }
 
+/* SDM845's SDSP FastRPC heap needs HLOS, MSS_MSA, SSC_Q6 and ADSP_Q6 access
+ * (Linux sdm845.dtsi). Retain HLOS access and stop on any assignment failure. */
+static bool
+sensor_share(uint64_t address, uint32_t size)
+{
+	vm_offset_t page = 0;
+	uint64_t pa, answer = ~0ull;
+	int status = SCM_BUSY;
+	const uint32_t owners[] = {3, 15, 5, 6};
+	struct permission { uint32_t vmid, perm; uint64_t context; uint32_t context_size, unused; };
+	_Static_assert(sizeof(struct permission) == 24, "SCM permission ABI");
+	if (kmem_alloc_contig(kernel_map, &page, PAGE_SIZE, PAGE_MASK, 0, 0,
+	    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS)
+		return false;
+	pa = kvtophys(page);
+	if (pa == 0 || (pa & 63) != 0) {
+		kmem_free(kernel_map, page, PAGE_SIZE);
+		return false;
+	}
+	*(uint32_t *)page = 3; /* current owner: HLOS */
+	uint64_t *region = (uint64_t *)(page + 64);
+	region[0] = address;
+	region[1] = size;
+	struct permission *dest = (struct permission *)(page + 128);
+	for (unsigned i = 0; i < 4; i++) {
+		dest[i].vmid = owners[i];
+		dest[i].perm = 7; /* read, write, execute, as the Linux FastRPC heap */
+	}
+	/* Calls with over four arguments pass args[3..] through x5. */
+	uint64_t *extra = (uint64_t *)(page + 256);
+	extra[0] = 4;
+	extra[1] = pa + 128;
+	extra[2] = 4 * sizeof(*dest);
+	extra[3] = 0;
+	for (vm_offset_t line = page; line < page + 320; line += 64)
+		__asm__ volatile("dc cvac, %0" : : "r"(line) : "memory");
+	__asm__ volatile("dsb sy" : : : "memory");
+	tell("fastrpc: sharing reserved sensor heap %#llx+%#x with HLOS/MSS/SSC/ADSP\n", address, size);
+	for (unsigned tries = 0; tries < SCM_BUSY_TRIES && status == SCM_BUSY; tries++) {
+		if (tries) sleep_ms(SCM_BUSY_WAIT_MS);
+		status = hakios_scm_once_ext(SCM_SIP | SCM_64 | SCM_CALL(0xc, 0x16),
+		    0x1117, pa + 64, 16, pa, pa + 256, &answer);
+	}
+	tell("fastrpc: sensor heap assignment: status %d, answer %#llx\n", status, answer);
+	/* Do not release descriptors if TrustZone never completed its session. */
+	if (status != SCM_GAVE_UP) kmem_free(kernel_map, page, PAGE_SIZE);
+	return status == 0 && answer == 0;
+}
+
+/* Enchilada loader reserves audio at the start and Wi-Fi from 4 MiB. */
+static bool
+sensor_dma(void)
+{
+	uint64_t base = 0;
+	uint32_t mb = 0;
+	/* Experimental only. An earlier SLPI boot ended in Qualcomm crash dump. */
+	if (!enchilada_switch_on("frpc_dma") || !enchilada_switch_on("enchilada_slpi") ||
+	    !PE_parse_boot_argn("lowdma", &base, sizeof(base)) ||
+	    !PE_parse_boot_argn("lowdma_mb", &mb, sizeof(mb)) ||
+	    mb != 128 || base < 0x80000000ull || base > 0xf8000000ull || (base & PAGE_MASK))
+		return false;
+	if (pool) return pool_dsp == base + (1ull << 20);
+	if (hakios_normal_nc_lo || hakios_normal_nc_hi) return false;
+	pool_dsp = base + (1ull << 20);
+	pool_bytes = 3u << 20;
+	hakios_normal_nc_lo = pool_dsp;
+	hakios_normal_nc_hi = pool_dsp + pool_bytes;
+	pool = ml_io_map_wcomb(pool_dsp, pool_bytes);
+	if (!pool) {
+		hakios_normal_nc_lo = hakios_normal_nc_hi = 0;
+		return false;
+	}
+	bzero((void *)pool, pool_bytes);
+	if (!sensor_share(pool_dsp, pool_bytes)) {
+		pool = 0;
+		return false;
+	}
+	tell("fastrpc: loader DMA %u KiB at %#llx\n", pool_bytes / 1024, pool_dsp);
+	return true;
+}
+
 /* Where an address of the pool is for the DSP. */
 static uint64_t
 dsp_address(vm_offset_t at)
@@ -380,10 +465,10 @@ dsp_address(vm_offset_t at)
 static void
 flush(vm_offset_t from, size_t length)
 {
-	for (vm_offset_t line = from & ~(vm_offset_t)63; line < from + length; line += 64) {
+	for (vm_offset_t line = from & ~(vm_offset_t)63; (frpc_smmu || pool_dsp != hakios_normal_nc_lo) && line < from + length; line += 64) {
 		__asm__ volatile ("dc civac, %0" : : "r" (line));
 	}
-	__asm__ volatile ("dsb sy");
+	__asm__ volatile ("dsb sy" ::: "memory");
 }
 
 /* ---- calls into the DSP --------------------------------------------------------------------------------- */
@@ -761,8 +846,9 @@ apps_std(uint32_t method, const struct buffers *in, uint8_t **out, const uint32_
 		}
 		opens++;
 		if (mode[0] == 'w' || mode[0] == 'a' || strchr(mode, '+') != NULL) {
-			refusals++;
-			tell("fastrpc: the DSP opens \"%s\" to write (\"%s\"): refused, files are read only here\n", theirs, mode);
+			if (refusals++ < 16) {
+				tell("fastrpc: the DSP opens \"%s\" to write (\"%s\"): refused, files are read only here\n", theirs, mode);
+			}
 			return AEE_EUNSUPPORTED;
 		}
 		if (theirs[0] != '/') {
@@ -951,7 +1037,7 @@ apps_mem(uint32_t method, const struct buffers *in, uint8_t **out, const uint32_
 		memcpy(&length, in->b[0].data + 24, 8);
 	}
 	length = (length + 4095) & ~4095ull;
-	if (!(rflags & 0x1000) || length == 0 || pool_used + length > POOL_PAGES * 4096ull) {
+	if (!(rflags & 0x1000) || length == 0 || length > pool_bytes - pool_used) {
 		tell("fastrpc: the DSP asks for %llu bytes (flags %#x): %s\n", length, rflags, !(rflags & 0x1000) ? "not a request for pages, "
 		    "not served" : "more than there is");
 		return AEE_ENOMEMORY;
@@ -1100,16 +1186,30 @@ frpc_thread(__unused void *parameter, __unused wait_result_t result)
 		 * sdsp node has no iommus either), so the DSP has to address it
 		 * physically: the pool is then taken physically contiguous and is
 		 * handed over by its physical address. No SMMU register is written. */
-		if (kmem_alloc_contig(kernel_map, &pool, POOL_PAGES * 4096, PAGE_MASK, 0, 0,
-		    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
-			pool = 0;
+		if (sensor_dma()) {
+			error = 0;
+		} else if (enchilada_switch_on("frpc_dma")) {
+			/* A refused shared heap must never fall back to private RAM. */
+			error = ENOMEM;
+		} else {
+			for (pool_bytes = POOL_PAGES * 4096; pool_bytes >= CALL_BYTES; pool_bytes >>= 1) {
+				if (kmem_alloc_contig(kernel_map, &pool, pool_bytes, PAGE_MASK,
+				    (ppnum_t)(0xffffffffull >> PAGE_SHIFT), 0,
+				    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) == KERN_SUCCESS) break;
+				pool = 0;
+			}
+			if (pool != 0) {
+				pool_dsp = (uint64_t)kvtophys(pool);
+				if (!pool_dsp || (pool_dsp & PAGE_MASK) || pool_dsp > (1ull << 32) - pool_bytes ||
+				    kvtophys(pool + pool_bytes - PAGE_SIZE) != pool_dsp + pool_bytes - PAGE_SIZE) {
+					tell("fastrpc: refusing invalid physical DMA range %#llx\n", pool_dsp);
+					lck_mtx_unlock(&hakios_smmu_lock);
+					goto out;
+				}
+				tell("fastrpc: physical DMA pool %u KiB at %#llx\n", pool_bytes / 1024, pool_dsp);
+			}
+			error = pool != 0 ? 0 : ENOMEM;
 		}
-		if (pool != 0) {
-			pool_dsp = (uint64_t)kvtophys(pool);
-			tell("fastrpc: frpc_smmu=0: %u KB of contiguous memory at physical %#llx for the DSP; the SMMU is left alone\n",
-			    POOL_PAGES * 4, pool_dsp);
-		}
-		error = pool != 0 ? 0 : ENOMEM;
 	} else {
 		if (kmem_alloc(kernel_map, &pool, POOL_PAGES * 4096, KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
 			pool = 0;
@@ -1130,6 +1230,10 @@ frpc_thread(__unused void *parameter, __unused wait_result_t result)
 		goto out;
 	}
 
+	if (!frpc_smmu) {
+		if (!frpc.wanted || !frpc_link_open()) goto out;
+		tell("fastrpc: sending sensor attach after DMA validation\n");
+	}
 	/* attach to the sensors' domain: {our process} */
 	{
 		int32_t process = OUR_PROCESS;
@@ -1257,9 +1361,9 @@ hakios_fastrpc_dsp_up(void)
 			return;
 		}
 		on = 1;
-		if (!enchilada_arg_given("frpc_smmu")) {
-			frpc_smmu = 0;
-		}
+	}
+	if (enchilada_switch_on("enchilada_slpi") && !enchilada_arg_given("frpc_smmu")) {
+		frpc_smmu = 0;
 	}
 	if (frpc.runs) {
 		return;

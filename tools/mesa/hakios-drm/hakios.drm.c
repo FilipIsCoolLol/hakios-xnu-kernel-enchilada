@@ -285,16 +285,21 @@ now_ns(void)
 
 /* the points on their way that their submissions have reached since: into REACHED (lock held) */
 static void
-syncobj_poll(struct syncobj *s)
+syncobj_poll(struct syncobj *s, uint32_t *done)
 {
 	unsigned kept = 0;
 
 	for (unsigned i = 0; i < s->pending; i++) {
-		if (fence_done(s->on_the_way[i].fence, 0)) {
-			if (s->on_the_way[i].point > s->reached) s->reached = s->on_the_way[i].point;
-		} else {
-			s->on_the_way[kept++] = s->on_the_way[i];
+		uint32_t fence = s->on_the_way[i].fence;
+		/* A completed fence also covers earlier submissions on the same ring. */
+		if (*done == 0 || (int32_t)(*done - fence) < 0) {
+			if (!fence_done(fence, 0)) {
+				s->on_the_way[kept++] = s->on_the_way[i];
+				continue;
+			}
+			*done = fence;
 		}
+		if (s->on_the_way[i].point > s->reached) s->reached = s->on_the_way[i].point;
 	}
 	s->pending = kept;
 }
@@ -302,8 +307,13 @@ syncobj_poll(struct syncobj *s)
 static bool
 syncobj_add(struct syncobj *s, uint64_t point, uint32_t fence)
 {
+	if (fence == 0) {
+		if (point > s->reached) s->reached = point;
+		return true;
+	}
 	if (s->pending == PENDING) {
-		syncobj_poll(s);
+		uint32_t done = 0;
+		syncobj_poll(s, &done);
 	}
 	if (s->pending == PENDING) {
 		/* A timed-out GPU fence must not be reported as signalled. */
@@ -388,12 +398,13 @@ drmSyncobjSignal(int fd, const uint32_t *handles, uint32_t count)
 int
 drmSyncobjQuery2(int fd, uint32_t *handles, uint64_t *points, uint32_t count, uint32_t flags)
 {
+	uint32_t done = 0;
 	(void)fd;
 	(void)flags;
 	pthread_mutex_lock(&syncobj_lock);
 	for (uint32_t i = 0; i < count; i++) {
 		struct syncobj *s = syncobj_of(handles[i]);
-		if (s != NULL) syncobj_poll(s);
+		if (s != NULL) syncobj_poll(s, &done);
 		points[i] = s != NULL ? s->reached : 0;
 	}
 	pthread_mutex_unlock(&syncobj_lock);
@@ -418,6 +429,7 @@ drmSyncobjTimelineWait(int fd, uint32_t *handles, uint64_t *points, unsigned cou
 {
 	const bool all = (flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL) != 0;
 	int result = -ETIME;
+	uint32_t done = 0;
 
 	(void)fd;
 	pthread_mutex_lock(&syncobj_lock);
@@ -437,7 +449,7 @@ drmSyncobjTimelineWait(int fd, uint32_t *handles, uint64_t *points, unsigned cou
 				return -EINVAL;
 			}
 			/* Availability needs only the submitted fence, not a round trip to the GPU. */
-			if (s->reached < point && !(flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE)) syncobj_poll(s);
+			if (s->reached < point && !(flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE)) syncobj_poll(s, &done);
 			for (unsigned k = 0; s->reached < point && k < s->pending; k++) {
 				if (s->on_the_way[k].point >= point) {
 					on_the_way = true;
@@ -473,7 +485,7 @@ drmSyncobjTimelineWait(int fd, uint32_t *handles, uint64_t *points, unsigned cou
 		if (have_fence && unknown == 0) {
 			/* every point is on its way: the earliest submission among them waited for, without the lock */
 			pthread_mutex_unlock(&syncobj_lock);
-			fence_done(wait_fence, deadline);
+			if (fence_done(wait_fence, deadline)) done = wait_fence;
 			pthread_mutex_lock(&syncobj_lock);
 		} else {
 			/* some point not submitted yet: until a submission or a signal, in steps of a millisecond at most */
@@ -515,7 +527,8 @@ drmSyncobjTransfer(int fd, uint32_t dst, uint64_t dst_point, uint32_t src, uint6
 		pthread_mutex_unlock(&syncobj_lock);
 		return -EINVAL;
 	}
-	syncobj_poll(s);
+	uint32_t done = 0;
+	syncobj_poll(s, &done);
 	if (dst_point == 0) d->reached = 0, d->pending = 0;
 	if (s->reached >= want) {
 		if (to > d->reached) d->reached = to;

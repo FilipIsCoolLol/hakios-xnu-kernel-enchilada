@@ -18,6 +18,17 @@ enum {
   SMB2_POLICY_FAULT = 3,
   SMB2_POLICY_IO = -1
 };
+/* If APSD stalls after attachment, request detection once after two
+ * successive incomplete samples. Never change the current limit here. */
+static inline bool smb2_retry_detection(unsigned *pending, int policy, int status) {
+  if (policy == SMB2_POLICY_OFF) *pending = 0;
+  if (policy != SMB2_POLICY_ENABLED || status < 0 || (status & 1)) {
+    if (*pending == 1) *pending = 0;
+    return false;
+  }
+  return *pending < 2 && ++*pending == 2;
+}
+
 static inline int smb2_enchilada_apply(struct enchilada_smb2_io *io,
                                        int temperature_mc, int voltage_mv,
                                        int *input_ma) {
@@ -42,12 +53,10 @@ static inline int smb2_enchilada_apply(struct enchilada_smb2_io *io,
   if (!io->read(io->ctx, 0x1307, &apsd_status) || !(apsd_status & 1) ||
       !io->read(io->ctx, 0x1308, &apsd))
     apsd = 0;
-  /* Only an unambiguous CDP or DCP result gets the higher limit. Bit 1 is
-   * OCP (a charger classification), not CDP; unknown/mixed results retain
-   * the conservative fallback. Bit 7 is the ICL override latch. */
-  *input_ma = ((apsd & 0x7f) == 0x04 || (apsd & 0x7f) == 0x08)
-                  ? 1500
-                  : 500; /* CDP/DCP only; SDP/unknown stay at USB 2.0 500 mA */
+  /* Linux SMB2 classifies OCP as DCP. Ambiguous results stay at 500 mA.
+   * Bit 7 is the ICL override latch, outside the APSD result mask. */
+  *input_ma = ((apsd & 0x7f) == 0x02 || (apsd & 0x7f) == 0x04 ||
+               (apsd & 0x7f) == 0x08) ? 1500 : 500;
   if (!io->update(io->ctx, 0x1061, 0xff,
                   40) || /* 1 A battery current, 25 mA/step */
       !io->update(io->ctx, 0x1370, 0xff, (uint8_t)(*input_ma / 25)) ||

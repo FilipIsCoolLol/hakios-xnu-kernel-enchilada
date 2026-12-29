@@ -63,7 +63,9 @@
 #include <kern/clock.h>
 #include <mach/mach_time.h>
 #include <mach/vm_param.h>
+#include <kern/task.h>
 extern "C" void flush_dcache64(addr64_t addr, unsigned count, int phys);
+#include <sys/proc.h>
 #include <sys/systm.h>
 
 #include "MiniIOSurface.h"
@@ -211,21 +213,26 @@ struct hakios_flip {
 #define GPU_SUBMIT_BOS          8192
 #define GPU_PATIENCE_MS         5000            /* for a buffer or a submission that somebody waits for without a limit */
 #define GPU_ASK_AGAIN_US        200             /* while waiting for the core: how long between two looks at how far it is */
-#define GPU_PUSH_AGAIN_MS       4               /* a surface is pushed out of the cache again for a submission this long after the last */
-#define GPU_SHOWN_WAIT_MS       100             /* allow the presenter to finish copying a surface */
+#define GPU_PUSH_AGAIN_MS       16              /* one refresh, as in BoardGPU; a new seed or a client mapping still forces a flush */
+#define GPU_SHOWN_WAIT_MS       500             /* allow the presenter to finish copying a surface under load */
+#define GPU_WEBKIT_WAIT_MS      500
 
 static IOLock * gGPULock;                       /* around everything that is the GPU's (hakios_gpu_...) */
 static bool gGPUReported;
 static bool gGPUCached;                         /* boot-arg gpu_cached=1 */
+static uint32_t gWebKitFence;                    /* one WebKit batch across all clients, under gGPULock */
 
 /* What the last seconds' submissions were and cost here, for the log. */
-static struct {
+struct gpu_stats {
 	uint64_t since, flushing, waiting, taking;      /* times of the processor's clock */
 	uint64_t flushed;                       /* bytes sent out of the cache */
 	uint32_t submissions, commands, buffers, surfaces, waits, over;
 	uint32_t made, given_again;             /* buffers of their own made for programs, and of those kept ones given again */
 	uint64_t making;                        /* ... and the time it took to make the others */
-} gGPUStat;
+	uint32_t webKitWaits;
+	uint64_t webKitWaiting;
+};
+static struct gpu_stats gGPUStat;
 
 /* Wait for the 3D core to be done with submission `fence`; with the lock held, which is let go of while waiting. */
 static bool
@@ -256,16 +263,90 @@ gpuWait(uint32_t fence, uint64_t milliseconds)
 	return false;
 }
 
+/* The compositor can submit while WebKit sleeps. Recheck the shared slot after each unlocked wait. */
+static bool
+waitForWebKitSlot(uint64_t & deadline)
+{
+	while (gWebKitFence != 0 && !hakios_gpu_done(gWebKitFence)) {
+		const uint64_t began = mach_absolute_time();
+		if (deadline == 0) {
+			nanoseconds_to_absolutetime(GPU_WEBKIT_WAIT_MS * NSEC_PER_MSEC, &deadline);
+			deadline += began;
+		}
+		if (began >= deadline) {
+			return false;
+		}
+		uint64_t remaining;
+		absolutetime_to_nanoseconds(deadline - began, &remaining);
+		const bool done = gpuWait(gWebKitFence, (remaining + NSEC_PER_MSEC - 1) / NSEC_PER_MSEC);
+		gGPUStat.webKitWaits++;
+		gGPUStat.webKitWaiting += mach_absolute_time() - began;
+		if (!done) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool
 MiniIOSurfaceDrawn(MiniIOSurface * surface, uint64_t milliseconds)
 {
-	uint32_t fence = surface->drawn;
 	bool done = true;
 
-	if (fence != 0 && gGPULock != NULL) {
+	if (gGPULock != NULL) {
 		IOLockLock(gGPULock);
-		done = !hakios_gpu_ready() || gpuWait(fence, milliseconds);
+		uint32_t fence = __atomic_load_n(&surface->drawn, __ATOMIC_ACQUIRE);
+		done = fence == 0 || !hakios_gpu_ready() || gpuWait(fence, milliseconds);
 		IOLockUnlock(gGPULock);
+	}
+	return done;
+}
+
+void
+EnchiladaEndDisplayRead(MiniIOSurface * const * surfaces, unsigned count)
+{
+	IOLock * lock = gGPULock;
+	if (lock != NULL) {
+		IOLockLock(lock);
+	}
+	for (unsigned i = 0; i < count; i++) {
+		if (surfaces[i] != NULL) {
+			__atomic_sub_fetch(&surfaces[i]->shownReading, 1, __ATOMIC_RELEASE);
+		}
+	}
+	if (lock != NULL) {
+		IOLockWakeup(lock, &gGPULock, false);
+		IOLockUnlock(lock);
+	}
+}
+
+bool
+EnchiladaBeginDisplayRead(MiniIOSurface * const * surfaces, unsigned count, uint64_t milliseconds)
+{
+	IOLock * lock = gGPULock;
+	uint32_t latest = 0;
+	bool done = true;
+
+	if (lock != NULL) {
+		IOLockLock(lock);
+	}
+	/* Pin the frame's fence under the submit lock so newer submissions cannot keep moving it forward. */
+	for (unsigned i = 0; i < count; i++) {
+		MiniIOSurface * surface = surfaces[i];
+		if (surface != NULL) {
+			__atomic_add_fetch(&surface->shownReading, 1, __ATOMIC_ACQ_REL);
+			const uint32_t fence = __atomic_load_n(&surface->drawn, __ATOMIC_ACQUIRE);
+			if (fence != 0 && (latest == 0 || (int32_t)(fence - latest) > 0)) {
+				latest = fence;
+			}
+		}
+	}
+	if (lock != NULL) {
+		done = latest == 0 || !hakios_gpu_ready() || gpuWait(latest, milliseconds);
+		IOLockUnlock(lock);
+	}
+	if (!done) {
+		EnchiladaEndDisplayRead(surfaces, count);
 	}
 	return done;
 }
@@ -275,6 +356,12 @@ MiniIOSurfaceDrawn(MiniIOSurface * surface, uint64_t milliseconds)
  * more ("tl: f KIND US at US"), for telling apart what holds a frame up (tools/frames.py).
  */
 static TUNABLE(uint32_t, gWaitLines, "touch_lat", 0);
+
+static bool
+submissionWritesSurface(uint32_t flags)
+{
+	return (flags & MSM_SUBMIT_BO_WRITE) != 0 || (flags & (MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE)) == 0;
+}
 
 static void
 slowWait(const char * kind, uint64_t began)
@@ -449,6 +536,7 @@ class HakiosGPUUserClient : public IOUserClient
 	OSDeclareDefaultStructors(HakiosGPUUserClient);
 
 	task_t                  fTask;
+	bool                    fWebKit;
 	struct gpu_buffer *     fBuffers;               /* handle n is fBuffers[n - 1] */
 	uint32_t                fNextQueue;
 	uint32_t                fNextBuffer;            /* where the search for a free handle starts: one given back is not the next given */
@@ -494,6 +582,15 @@ HakiosGPUUserClient::initWithTask(task_t owningTask, void * securityID, UInt32 t
 		return false;
 	}
 	fTask = owningTask;
+	proc_t proc = proc_find(task_pid(owningTask));
+	fWebKit = false;
+	if (proc != NULL) {
+		fWebKit = strcmp(proc_best_name(proc), "com.apple.WebKit.GPU") == 0;
+		proc_rele(proc);
+	}
+	if (fWebKit) {
+		IOLog("EnchiladaGPU: one shared in-flight batch for WebKit GPU clients\n");
+	}
 	return true;
 }
 
@@ -689,21 +786,31 @@ HakiosGPUUserClient::newBuffer(IOMemoryDescriptor * memory, uint64_t from, uint6
 		return NULL;
 	}
 	uint64_t mapped_bytes = 0;
-	for (uint64_t offset = 0; offset < size && mapped; offset += 4096) {
+	while (mapped_bytes < size && mapped) {
 		IOByteCount length = 0;
-		addr64_t phys = memory->getPhysicalSegment(from + offset, &length, kIOMemoryMapperNone);
-		mapped = phys != 0 && hakios_gpu_map(b->address + offset, phys, flags & MSM_BO_GPU_READONLY);
-		if (mapped) mapped_bytes += 4096;
+		addr64_t phys = memory->getPhysicalSegment(from + mapped_bytes, &length, kIOMemoryMapperNone);
+		uint64_t end = mapped_bytes + (MIN(length, size - mapped_bytes) & ~4095ull);
+
+		if (phys == 0 || end == mapped_bytes) {
+			mapped = false;
+			break;
+		}
+		for (; mapped_bytes < end; mapped_bytes += 4096, phys += 4096) {
+			if (!hakios_gpu_map(b->address + mapped_bytes, phys, flags & MSM_BO_GPU_READONLY)) {
+				mapped = false;
+				break;
+			}
+		}
 	}
-	hakios_gpu_mapped();
 	if (!mapped) {
-		/* Do not allocate page tables by unmapping the never-mapped suffix. */
+		/* Unmap before publishing a failed mapping's partial page table. */
 		if (mapped_bytes != 0) hakios_gpu_unmap(b->address, mapped_bytes);
 		hakios_gpu_address_free(b->address, size);
 		IOLog("HakiosGPU: map failed: request=%llu mapped=%llu live=%u bytes=%llu\n",
 		    size, mapped_bytes, fBufferCount, fBufferBytes);
 		return NULL;
 	}
+	hakios_gpu_mapped();
 	b->size = size;
 	b->flags = flags;
 	b->seed = 0;
@@ -792,7 +899,7 @@ HakiosGPUUserClient::gemNew(struct msm_gem_new * request)
 	uint64_t old;
 
 	nanoseconds_to_absolutetime(GPU_KEPT_SECONDS * NSEC_PER_SEC, &old);
-	for (uint32_t i = 0; i < GPU_KEPT; i++) {
+	for (uint32_t i = 0; fKeptBytes != 0 && i < GPU_KEPT; i++) {
 		struct gpu_kept * k = &fKept[i];
 
 		if (k->memory != NULL && began - k->since > old) {
@@ -891,9 +998,7 @@ HakiosGPUUserClient::surfaceBuffer(struct hakios_surface * request)
 		return kIOReturnUnsupported;
 	}
 	size = round_page_64(s->info.allocSize);
-	memory = IOSubMemoryDescriptor::withSubRange(s->memory, PAGE_SIZE, size, kIODirectionInOut);
-	if (memory == NULL || size == 0 || size > GPU_BUFFER_MAX) {
-		OSSafeReleaseNULL(memory);
+	if (size == 0 || size > GPU_BUFFER_MAX) {
 		MiniIOSurfaceDrop(s);
 		return kIOReturnNoMemory;
 	}
@@ -906,9 +1011,13 @@ HakiosGPUUserClient::surfaceBuffer(struct hakios_surface * request)
 	request->planes = s->info.planeCount;
 	if (request->handle == kHakiosDescribe) {
 		request->handle = 0;
-		memory->release();
 		MiniIOSurfaceDrop(s);
 		return kIOReturnSuccess;
+	}
+	memory = IOSubMemoryDescriptor::withSubRange(s->memory, PAGE_SIZE, size, kIODirectionInOut);
+	if (memory == NULL) {
+		MiniIOSurfaceDrop(s);
+		return kIOReturnNoMemory;
 	}
 
 	IOLockLock(gGPULock);
@@ -1039,25 +1148,29 @@ HakiosGPUUserClient::gemInfo(struct msm_gem_info * request)
 IOReturn
 HakiosGPUUserClient::submit(struct msm_gem_submit * request)
 {
-	struct msm_gem_submit_bo * bos = NULL;
-	struct msm_gem_submit_cmd * cmds = NULL;
 	uint64_t addresses[GPU_SUBMIT_CMDS];
 	uint32_t words[GPU_SUBMIT_CMDS], count = 0;
 	uint64_t began, nanos, again;
+	uint64_t webKitDeadline = 0;
+	uint64_t displayDeadline = 0, displayWaitBegan = 0;
 	IOReturn ret = kIOReturnBadArgument;
 
 	if (request->nr_cmds == 0 || request->nr_cmds > GPU_SUBMIT_CMDS || request->nr_bos == 0 || request->nr_bos > GPU_SUBMIT_BOS) {
 		IOLog("HakiosGPU: a submission of %u command buffers in %u buffers: not taken\n", request->nr_cmds, request->nr_bos);
 		return kIOReturnBadArgument;
 	}
-	bos = IONew(struct msm_gem_submit_bo, request->nr_bos);
-	cmds = IONew(struct msm_gem_submit_cmd, request->nr_cmds);
-	if (bos == NULL || cmds == NULL) {
-		ret = kIOReturnNoMemory;
-		goto out;
+	const size_t boBytes = request->nr_bos * sizeof(struct msm_gem_submit_bo);
+	const size_t cmdBytes = request->nr_cmds * sizeof(struct msm_gem_submit_cmd);
+	static_assert(sizeof(struct msm_gem_submit_bo) % alignof(struct msm_gem_submit_cmd) == 0,
+	    "command array must start at its natural alignment");
+	uint8_t * storage = (uint8_t *) IOMallocData(boBytes + cmdBytes);
+	if (storage == NULL) {
+		return kIOReturnNoMemory;
 	}
-	if (copyin((user_addr_t) request->bos, bos, request->nr_bos * sizeof(*bos)) != 0 ||
-	    copyin((user_addr_t) request->cmds, cmds, request->nr_cmds * sizeof(*cmds)) != 0) {
+	struct msm_gem_submit_bo * bos = (struct msm_gem_submit_bo *) storage;
+	struct msm_gem_submit_cmd * cmds = (struct msm_gem_submit_cmd *) (storage + boBytes);
+	if (copyin((user_addr_t) request->bos, bos, boBytes) != 0 ||
+	    copyin((user_addr_t) request->cmds, cmds, cmdBytes) != 0) {
 		ret = kIOReturnVMError;
 		goto out;
 	}
@@ -1066,30 +1179,63 @@ HakiosGPUUserClient::submit(struct msm_gem_submit * request)
 	 * write. Follow the newer GPU path and wait before touching it. Drop the
 	 * GPU lock while waiting: surface lookup must be repeated after reacquiring
 	 * it. If the presenter does not finish, reject rather than draw over it. */
-	for (uint32_t waited = 0;; waited++) {
+	for (;;) {
+		if (fWebKit && !waitForWebKitSlot(webKitDeadline)) {
+			IOLockUnlock(gGPULock);
+			ret = kIOReturnTimeout;
+			goto out;
+		}
 		bool reading = false;
 		for (uint32_t i = 0; i < request->nr_bos && !reading; i++) {
 			struct gpu_buffer * b = buffer(bos[i].handle);
-			uint32_t flags = bos[i].flags;
-			reading = b != NULL && b->surface != NULL && b->surface->shownReading != 0 &&
-			    ((flags & MSM_SUBMIT_BO_WRITE) != 0 || (flags & (MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE)) == 0);
+			reading = b != NULL && b->surface != NULL && submissionWritesSurface(bos[i].flags) &&
+			    __atomic_load_n(&b->surface->shownReading, __ATOMIC_ACQUIRE) != 0;
 		}
 		if (!reading) {
-			if (waited != 0) {
+			if (displayWaitBegan != 0) {
 				static uint32_t reported;
-				if (reported++ < 8) IOLog("EnchiladaGPU: waited %u00 us for display surface copy\n", waited);
+				if (reported++ < 8) {
+					uint64_t waited;
+					absolutetime_to_nanoseconds(mach_absolute_time() - displayWaitBegan, &waited);
+					IOLog("EnchiladaGPU: waited %llu us for display surface copy\n", waited / NSEC_PER_USEC);
+				}
 			}
 			break;
 		}
-		if (waited >= GPU_SHOWN_WAIT_MS * 10) {
+		const uint64_t now = mach_absolute_time();
+		if (displayDeadline == 0) {
+			displayWaitBegan = now;
+			clock_interval_to_deadline(GPU_SHOWN_WAIT_MS, kMillisecondScale, &displayDeadline);
+		}
+		if (now >= displayDeadline) {
 			IOLog("EnchiladaGPU: display still copying a surface after %u ms; submission rejected\n", GPU_SHOWN_WAIT_MS);
 			IOLockUnlock(gGPULock);
 			ret = kIOReturnBusy;
 			goto out;
 		}
+		/* Direct scanout releases its hold on a different path, so also recheck on a short timer. */
+		uint64_t recheck;
+		clock_interval_to_deadline(2, kMillisecondScale, &recheck);
+		IOLockSleepDeadline(gGPULock, &gGPULock, MIN(recheck, displayDeadline), THREAD_UNINT);
+	}
+	for (uint32_t i = 0; i < request->nr_cmds; i++) {
+		if (cmds[i].type != MSM_SUBMIT_CMD_BUF) {
+			continue;                               /* the other kinds are for a GPU shared between address spaces */
+		}
+		struct gpu_buffer * b = cmds[i].submit_idx < request->nr_bos ? buffer(bos[cmds[i].submit_idx].handle) : NULL;
+		if (b == NULL || cmds[i].nr_relocs != 0 || cmds[i].size == 0 || (cmds[i].size & 3) || (cmds[i].submit_offset & 3) ||
+		    (uint64_t) cmds[i].submit_offset + cmds[i].size > b->size) {
+			IOLog("HakiosGPU: command buffer %u of a submission: buffer %u, offset %u, %u bytes, %u relocations: not taken\n",
+			    i, cmds[i].submit_idx, cmds[i].submit_offset, cmds[i].size, cmds[i].nr_relocs);
+			IOLockUnlock(gGPULock);
+			goto out;
+		}
+		addresses[count] = b->address + cmds[i].submit_offset;
+		words[count++] = cmds[i].size / 4;
+	}
+	if (count == 0) {
 		IOLockUnlock(gGPULock);
-		delay_for_interval(100, NSEC_PER_USEC);
-		IOLockLock(gGPULock);
+		goto out;
 	}
 	/*
 	 * The GPU reads memory and writes memory. What this processor's cache holds of an IOSurface
@@ -1142,23 +1288,10 @@ HakiosGPUUserClient::submit(struct msm_gem_submit * request)
 	hakios_gpu_to_memory(NULL, 0);                 /* (and what was written last is in memory: a barrier) */
 	gGPUStat.flushing += mach_absolute_time() - began;
 	gGPUStat.buffers += request->nr_bos;
-	for (uint32_t i = 0; i < request->nr_cmds; i++) {
-		struct gpu_buffer * b = cmds[i].submit_idx < request->nr_bos ? buffer(bos[cmds[i].submit_idx].handle) : NULL;
-
-		if (cmds[i].type != MSM_SUBMIT_CMD_BUF) {
-			continue;                               /* the other kinds are for a GPU shared between address spaces */
-		}
-		if (b == NULL || cmds[i].nr_relocs != 0 || (cmds[i].size & 3) || (cmds[i].submit_offset & 3) ||
-		    (uint64_t) cmds[i].submit_offset + cmds[i].size > b->size) {
-			IOLog("HakiosGPU: command buffer %u of a submission: buffer %u, offset %u, %u bytes, %u relocations: not taken\n",
-			    i, cmds[i].submit_idx, cmds[i].submit_offset, cmds[i].size, cmds[i].nr_relocs);
-			IOLockUnlock(gGPULock);
-			goto out;
-		}
-		addresses[count] = b->address + cmds[i].submit_offset;
-		words[count++] = cmds[i].size / 4;
-	}
 	request->fence = hakios_gpu_submit(addresses, words, count);
+	if (fWebKit && request->fence != 0) {
+		gWebKitFence = request->fence;
+	}
 	if (gpu_log && request->fence != 0) {
 		/* "tl: Q FENCE at US: N buffers, B of 4 MB or more, W words of commands": what was given (tl: q: what it took) */
 		uint32_t big = 0, all_words = 0;
@@ -1179,25 +1312,26 @@ HakiosGPUUserClient::submit(struct msm_gem_submit * request)
 		request->fence_fd = -1;
 	}
 	/*
-	 * The surfaces named are being drawn into, or read, until this submission is done: the
-	 * display's driver waits for that before it puts one on the panel (MiniIOSurfaceDrawn()).
-	 * (freedreno names every buffer for reading and writing alike, so which it is cannot be
-	 * told; the last submission of a frame names the surface the frame is drawn into.)
+	 * Track every use for buffer lifetime. Only a writer makes a surface newer for the display.
+	 * Turnip BOs declared read/write are treated as writers.
 	 */
 	for (uint32_t i = 0; request->fence != 0 && i < request->nr_bos; i++) {
 		struct gpu_buffer * b = buffer(bos[i].handle);
 
 		if (b != NULL) {
 			b->fence = request->fence;
-			if (b->surface != NULL) {
-				b->surface->drawn = request->fence;
+			if (b->surface != NULL && submissionWritesSurface(bos[i].flags)) {
+				__atomic_store_n(&b->surface->drawn, request->fence, __ATOMIC_RELEASE);
 			}
 		}
 	}
 	reap();
-	if (request->fence == 0 && !gGPUReported) {
-		gGPUReported = true;
-		hakios_gpu_report("the ring is full");
+	if (request->fence == 0) {
+		static unsigned rejected;
+		if (rejected < 4) {
+			rejected++;
+			hakios_gpu_report("submission rejected");
+		}
 	}
 	if (fSubmits++ < 4) {
 		/* (addresses and words are only set up to `count`: with no command buffer among the commands, the first would be stack garbage) */
@@ -1212,39 +1346,42 @@ HakiosGPUUserClient::submit(struct msm_gem_submit * request)
 	}
 	absolutetime_to_nanoseconds(mach_absolute_time() - gGPUStat.since, &nanos);
 	if (nanos >= 5 * NSEC_PER_SEC) {
-		uint64_t flushing, waiting, taking, worked;
+		const struct gpu_stats stats = gGPUStat;
+		const uint64_t keptMB = fKeptBytes >> 20, bufferMB = fBufferBytes >> 20;
+		const uint32_t bufferCount = fBufferCount;
+		uint64_t flushing, waiting, taking, worked, making;
 		uint32_t timed, by[7];
 
-		absolutetime_to_nanoseconds(gGPUStat.flushing, &flushing);
-		absolutetime_to_nanoseconds(gGPUStat.waiting, &waiting);
-		absolutetime_to_nanoseconds(gGPUStat.taking, &taking);
 		hakios_gpu_worked(&worked, &timed, by);
-		uint64_t making;
-
-		absolutetime_to_nanoseconds(gGPUStat.making, &making);
-		IOLog("HakiosGPU: buffers: %u made in %llu us each, %u kept ones given again (%llu MB kept)\n", gGPUStat.made,
-		    gGPUStat.made ? making / NSEC_PER_USEC / gGPUStat.made : 0, gGPUStat.given_again, fKeptBytes >> 20);
-		IOLog("HakiosGPU: %u submissions in %llu ms: %u command buffers and %u buffers named, %llu KB out of the cache "
+		bzero(&gGPUStat, sizeof(gGPUStat));
+		IOLockUnlock(gGPULock);
+		absolutetime_to_nanoseconds(stats.flushing, &flushing);
+		absolutetime_to_nanoseconds(stats.waiting, &waiting);
+		absolutetime_to_nanoseconds(stats.taking, &taking);
+		absolutetime_to_nanoseconds(stats.making, &making);
+		IOLog("HakiosGPU: buffers: %u made in %llu us each, %u kept ones given again (%llu MB kept)\n", stats.made,
+		    stats.made ? making / NSEC_PER_USEC / stats.made : 0, stats.given_again, keptMB);
+		printf("HakiosGPU: %u submissions in %llu ms: %u command buffers and %u buffers named, %llu KB out of the cache "
 		    "in %llu us a submission; the GPU worked %llu us on each of %u (%u under 0.1 ms, %u under 0.25, %u under 0.5, "
 		    "%u under 1, %u under 2, %u under 4, %u longer; %llu ms in all); %u waits of %llu us, %u over before they "
 		    "began; %u IOSurfaces taken as buffers in %llu us each; %u buffers, %llu MB\n",
-		    gGPUStat.submissions, nanos / NSEC_PER_MSEC, gGPUStat.commands, gGPUStat.buffers,
-		    (gGPUStat.flushed >> 10) / gGPUStat.submissions, flushing / NSEC_PER_USEC / gGPUStat.submissions,
+		    stats.submissions, nanos / NSEC_PER_MSEC, stats.commands, stats.buffers,
+		    (stats.flushed >> 10) / stats.submissions, flushing / NSEC_PER_USEC / stats.submissions,
 		    timed ? worked / timed : 0, timed, by[0], by[1], by[2], by[3], by[4], by[5], by[6], worked / 1000,
-		    gGPUStat.waits, gGPUStat.waits ? waiting / NSEC_PER_USEC / gGPUStat.waits : 0, gGPUStat.over,
-		    gGPUStat.surfaces, gGPUStat.surfaces ? taking / NSEC_PER_USEC / gGPUStat.surfaces : 0, fBufferCount,
-		    fBufferBytes >> 20);
-		bzero(&gGPUStat, sizeof(gGPUStat));
+		    stats.waits, stats.waits ? waiting / NSEC_PER_USEC / stats.waits : 0, stats.over,
+		    stats.surfaces, stats.surfaces ? taking / NSEC_PER_USEC / stats.surfaces : 0, bufferCount, bufferMB);
+		if (stats.webKitWaits) {
+			uint64_t paced;
+			absolutetime_to_nanoseconds(stats.webKitWaiting, &paced);
+			IOLog("EnchiladaGPU: %u WebKit queue waits, %llu us average\n",
+			    stats.webKitWaits, paced / NSEC_PER_USEC / stats.webKitWaits);
+		}
+	} else {
+		IOLockUnlock(gGPULock);
 	}
-	IOLockUnlock(gGPULock);
 	ret = request->fence != 0 ? kIOReturnSuccess : kIOReturnTimeout;
 out:
-	if (bos != NULL) {
-		IODelete(bos, struct msm_gem_submit_bo, request->nr_bos);
-	}
-	if (cmds != NULL) {
-		IODelete(cmds, struct msm_gem_submit_cmd, request->nr_cmds);
-	}
+	IOFreeData(storage, boBytes + cmdBytes);
 	return ret;
 }
 

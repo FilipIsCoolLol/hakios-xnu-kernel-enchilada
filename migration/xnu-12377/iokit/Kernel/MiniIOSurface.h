@@ -233,6 +233,9 @@ void            MiniIOSurfaceLockReport(uint64_t * syncs, uint64_t * waits, uint
 void            MiniIOSurfaceClearKept(void);
 /* Wait, for so many milliseconds at most, until the GPU is done with a surface's pixels (BoardGPU.cpp). */
 bool            MiniIOSurfaceDrawn(MiniIOSurface * surface, uint64_t milliseconds);
+/* Protect the Enchilada presenter from new GPU writes until it finishes reading the frame. */
+bool            EnchiladaBeginDisplayRead(MiniIOSurface * const * surfaces, unsigned count, uint64_t milliseconds);
+void            EnchiladaEndDisplayRead(MiniIOSurface * const * surfaces, unsigned count);
 MiniIOSurface * MiniIOSurfaceCreateSimple(uint32_t width, uint32_t height, uint32_t pixelFormat);
 void            MiniIOSurfaceDrop(MiniIOSurface * surface);
 /*

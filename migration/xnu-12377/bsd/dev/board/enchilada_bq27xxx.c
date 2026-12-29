@@ -339,8 +339,8 @@ static bool smb2_policy_update(void *ctx,uint16_t address,uint8_t mask,uint8_t b
     smb2_last_write_address=address;
     smb2_last_write_status=(int)status;
     if((status&0x0f)!=1){smb2_write_errors++;return false;}
-    /* Watchdog pet is self-clearing. Other controls must read back. */
-    bool ok=address==0x1643 || (smb2_policy_read(ctx,address,&back)&&(back&mask)==(value&mask));
+    /* Watchdog pet and APSD rerun are self-clearing commands. */
+    bool ok=address==0x1643 || address==0x1341 || (smb2_policy_read(ctx,address,&back)&&(back&mask)==(value&mask));
     if(!ok)smb2_write_errors++;
     return ok;
 }
@@ -358,6 +358,12 @@ static void smb2_control_tick(int temperature_mc,int voltage_mv) {
     }else{
         smb2_managed=true;
         smb2_policy_state=smb2_enchilada_apply(&smb2_io,temperature_mc,voltage_mv,&smb2_requested_input_ma);
+    }
+    static unsigned pending_detection;
+    if (smb2_retry_detection(&pending_detection, smb2_policy_state, smb2_apsd_status_value)) {
+        bool sent = smb2_policy_update(NULL, 0x1341, 1, 1);
+        printf("smb2: detection incomplete, APSD retry %s at conservative input limit\n",
+               sent ? "requested" : "failed");
     }
     /* Decode only a completed, unambiguous OCP observation. */
     smb2_apsd_is_ocp_value = (smb2_apsd_status_value < 0 ||

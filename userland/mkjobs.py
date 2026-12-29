@@ -298,6 +298,9 @@ if rest:
         for key in ('RunAtLoad', 'KeepAlive', 'StartInterval', 'StartCalendarInterval', 'WatchPaths',
                     'QueueDirectories', 'StartOnMount', 'LaunchEvents'):
             job.pop(key, None)
+        # Without CommCenter, voicemail retries compete with the compositor for CPU time.
+        if label == 'com.apple.voicemail.vmd' and 'CommCenter' in DENY:
+            job['Nice'] = max(job.get('Nice', 0), 10)
         job['StandardErrorPath'] = '/dev/console'
         if label in oslog:
             job.setdefault('EnvironmentVariables', {})['OS_ACTIVITY_DT_MODE'] = 'YES'

@@ -47,6 +47,7 @@ extern "C" void hakios_tl(const char * format, ...) __printflike(1, 2);
 #define IOLog(...) hakios_tl(__VA_ARGS__)
 extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
 extern "C" void *secure_memset(void *s, int c, size_t n);
+extern "C" bool hakios_enchilada_gpu_ready(void);
 static void *mapPhysical(uint64_t phys, uint64_t length, IOOptionBits cache);
 static void hwCacheClean(vm_offset_t va, size_t size);
 
@@ -95,7 +96,8 @@ enum {
 #define FRAME_TIMES             64                      /* milliseconds told apart between two frames */
 #define FRAME_PAUSE             90                      /* from so many on, nothing was moving: not a slow frame */
 #define SWAP_GPU_MS             500                     /* a frame the GPU has not drawn by then is shown as it is */
-#define SWAP_NEW_MS             33                      /* ... and one not yet given to the GPU at all is waited for this long (show()) */
+#define SWAP_NEW_MS             33                      /* fresh-surface wait on the software presentation path */
+#define HW_SWAP_NEW_US          2000                    /* one short grace period for a late submission */
 #define SHOWN_SLOTS             8                       /* the surfaces whose last shown submission is kept (fShown) */
 #define SWAP_HELD_MS            700                     /* a swap that cannot be taken by then is not shown at all */
 
@@ -334,7 +336,7 @@ static TUNABLE(uint32_t, gHw, "fb_hw", 1);
 #define CTL0_PA                 0x0ae02000ULL
 static vm_offset_t gHwVig, gHwCtl, gHwVA[2];
 static uint32_t gHwStride, gHwBack, gHwOn, gHwProgrammed;
-static uint64_t gHwFlips, gHwLatchWait, gHwLatchMax, gHwTimeouts, gHwCopy;
+static uint64_t gHwFlips, gHwLatched, gHwLatchWait, gHwLatchMax, gHwTimeouts, gHwCopy;
 
 /*
  * A panic's text is drawn into the boot picture (0x9d400000, the console's), which with fb_hw the controller
@@ -394,8 +396,8 @@ hwSetup(uint32_t width, uint32_t height, uint32_t panelWidth, uint32_t panelHeig
 	gHwCtl = ml_io_map((vm_offset_t) (CTL0_PA & ~0x3fffULL), 0x4000) + (vm_offset_t) (CTL0_PA & 0x3fffULL);
 	/*
 	 * Cached (Normal write-back) mappings, not IO: the buffers are ordinary RAM outside the loader's window, and
-	 * drawing a frame through a write-combined or device mapping took 45 ms of scalar stores. Drawn at cache
-	 * speed here (presenter thread only, see drawLayer), then cleaned to the point of coherency in hwFlip.
+	 * drawing a frame through a write-combined or device mapping took 45 ms of scalar stores. The presenter
+	 * joins the row workers before hwFlip cleans the shared mapping to the point of coherency.
 	 */
 	gHwVA[0] = (vm_offset_t) mapPhysical(HW_BUFFER_PA0, (size + 0x3fff) & ~0x3fffULL, kIOMapCopybackCache);
 	gHwVA[1] = (vm_offset_t) mapPhysical(HW_BUFFER_PA1, (size + 0x3fff) & ~0x3fffULL, kIOMapCopybackCache);
@@ -422,14 +424,14 @@ hwSetup(uint32_t width, uint32_t height, uint32_t panelWidth, uint32_t panelHeig
 	return true;
 }
 
-/* Clean and invalidate the lines of `size` bytes at `va` to the point of coherency (the display controller reads RAM). */
+/* Scanout only reads this memory, so clean it without evicting the CPU's cached lines. */
 static void
 hwCacheClean(vm_offset_t va, size_t size)
 {
 	vm_offset_t line = va & ~(vm_offset_t) 63;
 
 	for (; line < va + size; line += 64) {
-		__asm__ volatile ("dc civac, %0" : : "r" (line) : "memory");
+		__asm__ volatile ("dc cvac, %0" : : "r" (line) : "memory");
 	}
 	__asm__ volatile ("dsb sy" ::: "memory");
 }
@@ -476,42 +478,49 @@ hwProgram(uint32_t width, uint32_t height, uint32_t panelWidth, uint32_t panelHe
 
 /*
  * Before a frame is written into the buffer the panel showed until the last flip: waited for until the controller has
- * taken that flip (the flush bits read back 0 at the refresh that fetched the new address), at most 50 ms. The wait is
- * at the flip itself by default (see hwFlip); with fb_hw_async=1 at the next frame, CoreAnimation drawing meanwhile.
+ * taken that flip (the flush bits read back 0 at the refresh that fetched the new address), at most 50 ms.
+ * The wait is deferred to buffer reuse so CoreAnimation can start drawing the next frame.
+ * fb_hw_async=0 restores the wait immediately after each flip.
  */
 static uint32_t gHwPending;
-static TUNABLE(uint32_t, gHwAsync, "fb_hw_async", 0);
+static TUNABLE(uint32_t, gHwAsync, "fb_hw_async", 1);
 
-static void
+static bool
 hwWaitTaken(void)
 {
 	uint64_t began, until, waited;
 	uint32_t flush = 0;
 
 	if (!gHwPending) {
-		return;
+		return true;
 	}
 	began = mach_absolute_time();
 	nanoseconds_to_absolutetime(50 * NSEC_PER_MSEC, &until);
 	until += began;
 	while ((flush = *(volatile uint32_t *)(gHwCtl + 0x18)) != 0 && mach_absolute_time() < until) {
-		IODelay(100);
+		delay_for_interval(100, NSEC_PER_USEC);
+	}
+	if (flush != 0) {
+		if (++gHwTimeouts <= 4) {
+			IOLog("MiniIOMobileFramebuffer: fb_hw: flip %llu still pending after 50 ms, flush %#x\n", gHwFlips, flush);
+		}
+		return false;
 	}
 	waited = mach_absolute_time() - began;
 	gHwPending = 0;
+	gHwLatched++;
 	gHwLatchWait += waited;
 	gHwLatchMax = waited > gHwLatchMax ? waited : gHwLatchMax;
-	gHwTimeouts += flush != 0;
-	if ((gHwFlips & 1023) == 1 || flush != 0) {
+	if ((gHwLatched & 255) == 1) {
 		uint64_t avg, max, copy;
 
-		absolutetime_to_nanoseconds(gHwLatchWait / gHwFlips, &avg);
+		absolutetime_to_nanoseconds(gHwLatchWait / gHwLatched, &avg);
 		absolutetime_to_nanoseconds(gHwLatchMax, &max);
 		absolutetime_to_nanoseconds(gHwCopy / gHwFlips, &copy);
-		IOLog("MiniIOMobileFramebuffer: fb_hw: %llu flips, the copy %llu us, the wait for the controller %llu us (at most %llu), "
-		    "%llu not taken in 50 ms%s\n", gHwFlips, copy / 1000, avg / 1000, max / 1000, gHwTimeouts,
-		    flush != 0 ? " (THIS ONE)" : "");
+		IOLog("MiniIOMobileFramebuffer: fb_hw: %llu latched flips, the copy %llu us, the blocking wait %llu us (at most %llu), "
+		    "%llu latch wait timeouts, async %u\n", gHwLatched, copy / 1000, avg / 1000, max / 1000, gHwTimeouts, gHwAsync != 0);
 	}
+	return true;
 }
 
 /* The buffer just written onto the panel: VIG0 at it and the CTL flushed; the controller takes it at its next refresh. */
@@ -788,10 +797,12 @@ public:
 	uint64_t        fReportLate, fReportLost;
 	uint64_t        fStatWaiting;           /* how long frames waited for the GPU here */
 	struct {
-		uint32_t sid, drawn;
+		uint32_t sid, drawn, seed;
+		bool waitedForNew;
 	}               fShown[SHOWN_SLOTS];    /* show(): the GPU submission each surface was last shown after */
 	unsigned        fShownNext;
 	uint32_t        fStatStale, fStatStaleShown; /* swaps of a surface not drawn again since shown; still not after SWAP_NEW_MS */
+	uint64_t        fStatSubmitWait;        /* time waiting for a fresh surface to be submitted */
 	/* how the display is doing: frames and time spent drawing them here since fStatSince */
 	uint32_t        fStatFrames;
 	uint64_t        fStatSince, fStatDrawing;
@@ -850,7 +861,7 @@ public:
 	void presenter(void);
 	static void presenterMain(void * self, wait_result_t result);
 	void reportFrameTimes(void);
-	void drawLayer(MiniIOSurface * s, const int32_t * src, const int32_t * dst);
+	void drawLayer(MiniIOSurface * s, const int32_t * src, const int32_t * dst, bool * canvasUnwritten = NULL);
 	bool drawYUV(MiniIOSurface * s, const int32_t * src, const int32_t * dst);
 	void drawRows(const struct RowJob * job, int32_t y0, int32_t y1, uint32_t * blendRow);
 	void drawShare(const struct RowJob * job, unsigned share, uint32_t * blendRow);
@@ -1891,13 +1902,20 @@ struct RowJob {
 	uint32_t        stride;
 	int32_t         sx, sy, sw, sh, px0, py0, px1, py1, cx0, cx1;
 	int32_t         cy0, cy1;               /* the rows of [py0, py1) that are on the panel (as cx0, cx1 its columns) */
-	bool            filter, unscaled, over;
+	bool            filter, unscaled, over, wholeRows;
 	uint64_t        target;                 /* the panel's readout it is for (scanWaitRows()) */
 };
 
 void
 IOMobileFramebuffer::drawRows(const RowJob * job, int32_t y0, int32_t y1, uint32_t * blendRow)
 {
+	if (job->wholeRows) {
+		const size_t sourceRow = (size_t) (job->sy + y0 - job->py0);
+		memcpy(fBackBuffer + (size_t) y0 * fRowBytes, job->pixels + sourceRow * job->stride,
+		    (size_t) (y1 - y0) * fRowBytes);
+		return;
+	}
+
 	const uint8_t * pixels = job->pixels;
 	uint32_t stride = job->stride;
 	int32_t sx = job->sx, sy = job->sy, sw = job->sw, sh = job->sh;
@@ -2365,9 +2383,19 @@ IOMobileFramebuffer::drawYUV(MiniIOSurface * s, const int32_t * src, const int32
  * panel may be of another size, and the layer itself may be scaled: both are done in one
  * step, bilinear (or nearest neighbour: fb_filter=0).
  */
-void
-IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int32_t * dst)
+static void
+prepareHardwareCanvas(uint8_t * canvas, size_t bytes, bool fillsCanvas, bool & unwritten)
 {
+	if (unwritten && !fillsCanvas) {
+		bzero(canvas, bytes);
+	}
+	unwritten = false;
+}
+
+void
+IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int32_t * dst, bool * canvasUnwritten)
+{
+	const uint8_t * pixels = s->pixels();
 	int32_t sx = src[0], sy = src[1], sw = src[2], sh = src[3];
 	int32_t dx = dst[0], dy = dst[1], dw = dst[2], dh = dst[3];
 	int32_t px0, py0, px1, py1, cx0, cx1, cy0, cy1;
@@ -2384,7 +2412,7 @@ IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int
 		dw = (int32_t) fWidth;
 		dh = (int32_t) fHeight;
 	}
-	if (sx < 0 || sy < 0 || (uint32_t) (sx + sw) > s->info.width || (uint32_t) (sy + sh) > s->info.height) {
+	if (pixels == NULL || sx < 0 || sy < 0 || (int64_t) sx + sw > s->info.width || (int64_t) sy + sh > s->info.height) {
 		return;
 	}
 	/* (the rows read are in the surface's memory: its last row's last pixel, four bytes a pixel, is) */
@@ -2408,6 +2436,12 @@ IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int
 	if (cx1 <= cx0 || cy1 <= cy0) {
 		return;
 	}
+	if (canvasUnwritten != NULL) {
+		const bool fillsCanvas = cx0 == 0 && cy0 == 0 && cx1 == (int32_t) fPanelWidth && cy1 == (int32_t) fPanelHeight;
+		prepareHardwareCanvas(fBackBuffer, (size_t) fPanelHeight * fRowBytes, fillsCanvas, *canvasUnwritten);
+	}
+	const bool unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= fPanelWidth;
+	filter = filter && !unscaled;
 	/* (blending, a row of the picture mixed from two: room for it, for every one who draws rows) */
 	if (filter && fBlendRowSize < (uint32_t) sw) {
 		if (fBlendRow != NULL) {
@@ -2433,7 +2467,7 @@ IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int
 	}
 	filter = filter && fBlendRow != NULL;
 	/* which pixel of a source row each pixel of a panel row takes: worked out once, not 2.6 million times */
-	for (int32_t x = cx0; x < cx1; x++) {
+	for (int32_t x = cx0; !unscaled && x < cx1; x++) {
 		if (filter) {
 			int64_t at = sample_at(x - px0, sw, px1 - px0);
 
@@ -2443,7 +2477,7 @@ IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int
 			fColumn[x] = (uint32_t) (sx + (int64_t) (x - px0) * sw / (px1 - px0));
 		}
 	}
-	job.pixels = s->pixels();
+	job.pixels = pixels;
 	job.stride = s->info.bytesPerRow;
 	job.sx = sx;
 	job.sy = sy;
@@ -2458,11 +2492,15 @@ IOMobileFramebuffer::drawLayer(MiniIOSurface * s, const int32_t * src, const int
 	job.cy0 = cy0;
 	job.cy1 = cy1;
 	job.filter = filter;
-	job.unscaled = px1 - px0 == sw && py1 - py0 == sh && px0 >= 0 && (uint32_t) px1 <= fPanelWidth;
+	job.unscaled = unscaled;
 	job.target = fComposing ? 0 : fScanTarget;      /* (into RAM: no readout to keep pace with until the copy) */
 	job.over = fOver;
-	if (fThreads <= 1 || fDiff || fHelpersStarted + 1 < fThreads || gHwOn) {
-		/* (gHwOn: the cached hardware buffer is cleaned by this processor on the way out, so draw it here only) */
+	/* A cached scanout canvas may copy padding too, if the source includes the complete rows. */
+	job.wholeRows = canvasUnwritten != NULL && !fDiff && !job.over && job.target == 0 && unscaled &&
+	    sx == 0 && px0 == 0 && sw == (int32_t) fPanelWidth && job.stride == fRowBytes &&
+	    s->holds((uint64_t) (sy + cy0 - py0) * job.stride, (uint64_t) (cy1 - cy0) * job.stride);
+	if (fThreads <= 1 || fDiff || fHelpersStarted + 1 < fThreads ||
+	    (gHwOn && (fBackBuffer == NULL || (uint32_t) (cy1 - cy0) < fPanelHeight / 2))) {
 		drawRows(&job, cy0, cy1, fBlendRow);
 		return;
 	}
@@ -2627,6 +2665,13 @@ IOMobileFramebuffer::presenter(void)
 	}
 }
 
+static bool
+surfaceUnchanged(MiniIOSurface * surface, uint32_t fence, uint32_t seed)
+{
+	return __atomic_load_n(&surface->drawn, __ATOMIC_ACQUIRE) == fence &&
+	       __atomic_load_n(&surface->shared()->seed, __ATOMIC_ACQUIRE) == seed;
+}
+
 /* A swap's surfaces onto the panel, once the GPU is done with them. */
 void
 IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
@@ -2636,15 +2681,19 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 	uint64_t began = mach_absolute_time(), nanos, ready, shown, composed, drawn;
 	uint32_t layers = 0;
 	MiniIOSurface * recorded = NULL;
+	unsigned shownSlots[SWAP_LAYERS];
+	unsigned stillStale = 0;
 	bool report;
 
 	/*
 	 * A swap can come before the GPU work that draws its surface has reached the kernel (the render server swaps once its
 	 * command buffer is scheduled, and the runtime or Turnip may hand it over later): the surface's last submission is then the one
 	 * of its frame two or three swaps ago, long done, and that old picture went on the panel -- the flicker of everything that moves
-	 * (still frames are the same picture). A surface whose last submission has not changed since it was last shown is waited for, up
-	 * to SWAP_NEW_MS, to be named by a newer one; then for the GPU, as before.
+	 * (still frames are the same picture). A surface whose last submission has not changed since it was last shown may need
+	 * a newer submission before the copy. A hardware swap can intentionally reuse the same pixels, so give each
+	 * version of a surface one short grace period instead of blocking on it again every time.
 	 */
+	uint64_t freshDeadline = 0;
 	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
 		MiniIOSurface * s = surfaces[layer];
 		unsigned slot;
@@ -2655,51 +2704,108 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		}
 		for (slot = 0; slot < SHOWN_SLOTS && fShown[slot].sid != s->sid; slot++) {
 		}
-		if (slot < SHOWN_SLOTS && fShown[slot].drawn == s->drawn && s->drawn != 0) {
-			uint64_t waitedUs = 0;
+		const uint32_t fence = __atomic_load_n(&s->drawn, __ATOMIC_ACQUIRE);
+		if (slot < SHOWN_SLOTS && fShown[slot].drawn == fence && fence != 0 &&
+		    fShown[slot].seed == __atomic_load_n(&s->shared()->seed, __ATOMIC_ACQUIRE)) {
+			uint64_t waitBegan = mach_absolute_time();
+			if (!gHwOn || freshDeadline == 0) {
+				const uint64_t budgetUs = gHwOn ? HW_SWAP_NEW_US : SWAP_NEW_MS * 1000;
+				freshDeadline = waitBegan + usToAbs(budgetUs);
+			}
 
-			while (s->drawn == fShown[slot].drawn && waitedUs < SWAP_NEW_MS * 1000) {
-				delay_for_interval(200, NSEC_PER_USEC);
-				waitedUs += 200;
+			if (!gHwOn || (!fShown[slot].waitedForNew && waitBegan < freshDeadline)) {
+				fShown[slot].waitedForNew = true;
+				while (surfaceUnchanged(s, fence, fShown[slot].seed) && mach_absolute_time() < freshDeadline) {
+					delay_for_interval(200, NSEC_PER_USEC);
+				}
+				fStatStale++;
+				fStatSubmitWait += mach_absolute_time() - waitBegan;
 			}
-			fStatStale++;
-			if (s->drawn == fShown[slot].drawn) {
-				fStatStaleShown++;
+			if (surfaceUnchanged(s, fence, fShown[slot].seed)) {
+				stillStale |= 1u << layer;
 			}
 		}
-		if (slot == SHOWN_SLOTS) {
-			slot = fShownNext++ % SHOWN_SLOTS;
-			fShown[slot].sid = s->sid;
-		}
-		fShown[slot].drawn = s->drawn;
+		shownSlots[layer] = slot;
 	}
 	if (fFlipCount != 0 && fGraphics) {
 		pollFlipSettle();
 	}
-	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
-		if (surfaces[layer] != NULL && !MiniIOSurfaceDrawn(surfaces[layer], SWAP_GPU_MS)) {
-			static unsigned unfinishedReports;
-
-			if (unfinishedReports < 4) {
-				unfinishedReports++;
-				/* (printf, as the swap lines below: a serial console shows them) */
-				printf("MiniIOMobileFramebuffer: swap %u: the GPU is not done with surface %u after %u ms; dropped, the "
-				    "frame on the panel stays\n", swapWord(swap, SWAP_ID), swapWord(swap, SWAP_SURFACE(layer)), SWAP_GPU_MS);
-			}
-			fStatWaiting += mach_absolute_time() - began;
-			/* nothing of it is read: only its queue slot is given back (the presenter drops its surfaces) */
+	const bool pinForCopy = hakios_enchilada_gpu_ready();
+	bool gpuReady = true;
+	if (pinForCopy) {
+		const uint64_t refreshMs = (1000 + refreshHz() - 1) / refreshHz();
+		gpuReady = EnchiladaBeginDisplayRead(surfaces, SWAP_LAYERS, gHwOn ? refreshMs : 2 * refreshMs);
+		if (!gpuReady && gHwOn) {
+			/* Give a lone swap a second refresh. A newer queued swap carries all of its layer state. */
 			IOLockLock(fSwapLock);
+			const bool onlySwap = fSwapsWaiting == 1;
+			IOLockUnlock(fSwapLock);
+			if (onlySwap) {
+				gpuReady = EnchiladaBeginDisplayRead(surfaces, SWAP_LAYERS, refreshMs);
+			}
+		}
+	} else {
+		for (unsigned layer = 0; layer < SWAP_LAYERS && gpuReady; layer++) {
+			gpuReady = surfaces[layer] == NULL || MiniIOSurfaceDrawn(surfaces[layer], SWAP_GPU_MS);
+		}
+	}
+	const uint64_t beforeLatch = mach_absolute_time();
+	/* The pending panel flip can latch while the GPU renders this frame. Only the copy needs the back buffer. */
+	const bool done = gpuReady && (!gHwOn || !fGraphics || hwWaitTaken());
+	fStatWaiting += beforeLatch - began;
+	began = ready = mach_absolute_time();
+	if (!done || (gHwOn && pinForCopy && (stillStale & 1))) {
+		IOLockLock(fSwapLock);
+		/* A lone swap may intentionally reuse a surface. Drop an old primary only when a successor is queued. */
+		const bool superseded = done && fSwapsWaiting > 1 && (fShowFresh & ~1u) == 0 &&
+		    surfaceUnchanged(surfaces[0], fShown[shownSlots[0]].drawn, fShown[shownSlots[0]].seed);
+		if (!done || superseded) {
 			fSwapFirst = (fSwapFirst + 1) % SWAP_QUEUE;
 			fSwapsWaiting--;
+			if (fSwapsWaiting != 0) {
+				fSwapFresh[fSwapFirst] |= fShowFresh;
+			}
 			fStatLost++;
 			fReportLost++;
 			IOLockWakeup(fSwapLock, &fSwapsWaiting, true);
-			IOLockUnlock(fSwapLock);
+		}
+		IOLockUnlock(fSwapLock);
+		if (superseded) {
+			EnchiladaEndDisplayRead(surfaces, SWAP_LAYERS);
+			return;
+		}
+		if (!done) {
+			if (pinForCopy && gpuReady) {
+				EnchiladaEndDisplayRead(surfaces, SWAP_LAYERS);
+			}
+			static unsigned unfinishedReports;
+			if (!gpuReady && unfinishedReports < 4) {
+				unfinishedReports++;
+				printf("MiniIOMobileFramebuffer: swap %u missed its GPU deadline; keeping the frame on the panel\n",
+				    swapWord(swap, SWAP_ID));
+			}
 			return;
 		}
 	}
-	fStatWaiting += mach_absolute_time() - began;
-	began = ready = mach_absolute_time();
+	fStatStaleShown += __builtin_popcount(stillStale);
+	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
+		MiniIOSurface * s = surfaces[layer];
+		if (s == NULL || !(fShowFresh & (1u << layer))) {
+			continue;
+		}
+		unsigned slot = shownSlots[layer];
+		const uint32_t fence = __atomic_load_n(&s->drawn, __ATOMIC_ACQUIRE);
+		const uint32_t seed = __atomic_load_n(&s->shared()->seed, __ATOMIC_ACQUIRE);
+		if (slot == SHOWN_SLOTS || fShown[slot].sid != s->sid) {
+			slot = fShownNext++ % SHOWN_SLOTS;
+			fShown[slot].sid = s->sid;
+			fShown[slot].waitedForNew = false;
+		} else if (fShown[slot].drawn != fence || fShown[slot].seed != seed) {
+			fShown[slot].waitedForNew = false;
+		}
+		fShown[slot].drawn = fence;
+		fShown[slot].seed = seed;
+	}
 	if (gOnTheBeat && !gHwOn) {        /* (fb_hw: the controller's taking of a flip is the beat) */
 		uint64_t period, aim, next;
 
@@ -2822,7 +2928,6 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		hw = false;
 	}
 	if (hw) {
-		hwWaitTaken();                  /* (the buffer about to be written may still be the one on the panel) */
 		composed = mach_absolute_time();
 		fBase = (uint8_t *) gHwVA[gHwBack];
 		fBackBuffer = fBase;            /* (cached mapping: drawRows takes the RAM path's wide copies, not scalar stores) */
@@ -2830,6 +2935,7 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		fPanelHeight = fHeight;
 		fRowBytes = gHwStride;
 	}
+	bool canvasUnwritten = hw;
 	if (scanned != NULL) {
 		layers = 1;
 	} else {
@@ -2880,11 +2986,18 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		}
 		memcpy(src, swap + SWAP_SOURCE(layer), sizeof(src));
 		memcpy(dst, swap + SWAP_DEST(layer), sizeof(dst));
-		OSIncrementAtomic((volatile SInt32 *) &s->shownReading);
+		if (canvasUnwritten) {
+			prepareHardwareCanvas(fBackBuffer, (size_t) fPanelHeight * fRowBytes, false, canvasUnwritten);
+		}
+		if (!pinForCopy) {
+			OSIncrementAtomic((volatile SInt32 *) &s->shownReading);
+		}
 		if (drawYUV(s, src, dst)) {
 			fOver = true;
 		}
-		OSDecrementAtomic((volatile SInt32 *) &s->shownReading);
+		if (!pinForCopy) {
+			OSDecrementAtomic((volatile SInt32 *) &s->shownReading);
+		}
 	}
 	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
 		uint32_t sid = swapWord(swap, SWAP_SURFACE(layer));
@@ -2902,6 +3015,10 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		if (sid == 0) {
 			/* the bottom layer taken away: nothing is shown, the screen is black */
 			if (layer == 0 && (set & 1) && fGraphics && !fOver) {        /* (fb_yuv: not over the video drawn) */
+				if (canvasUnwritten) {
+					prepareHardwareCanvas(fBackBuffer, (size_t) fPanelHeight * fRowBytes, false, canvasUnwritten);
+					continue;
+				}
 				/*
 				 * Plain aligned stores, not bzero: the panel's memory is device memory under the phone's
 				 * hypervisor, and bzero's DC ZVA and unaligned stores fault there ("Unaligned kernel data
@@ -2966,9 +3083,13 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 				fGraphics = true;
 				PE_initialize_console(NULL, kPEGraphicsMode);
 			}
-			OSIncrementAtomic((volatile SInt32 *) &s->shownReading);
-			drawLayer(s, src, dst);
-			OSDecrementAtomic((volatile SInt32 *) &s->shownReading);
+			if (!pinForCopy) {
+				OSIncrementAtomic((volatile SInt32 *) &s->shownReading);
+			}
+			drawLayer(s, src, dst, hw ? &canvasUnwritten : NULL);
+			if (!pinForCopy) {
+				OSDecrementAtomic((volatile SInt32 *) &s->shownReading);
+			}
 			/*
 			 * Every layer above goes over this one by its alpha (premultiplied), as the display's planes do: the window
 			 * server leaves a hole in its frame where the layer below shows through. Copied as it was, the frame put
@@ -2981,7 +3102,17 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		}
 	}
 	}       /* (scanned == NULL) */
+	if (canvasUnwritten) {
+		prepareHardwareCanvas(fBackBuffer, (size_t) fPanelHeight * fRowBytes, false, canvasUnwritten);
+	}
 	drawn = mach_absolute_time();
+	if (pinForCopy) {
+		if (recorded != NULL && fRecBase != NULL) {
+			record(recorded);
+			recorded = NULL;
+		}
+		EnchiladaEndDisplayRead(surfaces, SWAP_LAYERS);
+	}
 	if (hw) {
 		gHwCopy += drawn - composed;
 		fBackBuffer = NULL;
@@ -3070,8 +3201,10 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 		    fStatFrames * NSEC_PER_SEC / nanos, drawing / fStatFrames / NSEC_PER_USEC,
 		    waiting / fStatFrames / NSEC_PER_USEC, fStatOnBeat, fStatOnBeat ? beat / fStatOnBeat / NSEC_PER_USEC : 0,
 		    fStatHeld, fStatLost, fStatSwapsLate);
-		IOLog("MiniIOMobileFramebuffer: %u swaps came before the GPU work of their surface, %u of them shown without it\n",
-		    fStatStale, fStatStaleShown);
+		uint64_t submitWait;
+		absolutetime_to_nanoseconds(fStatSubmitWait, &submitWait);
+		IOLog("MiniIOMobileFramebuffer: %u waits for fresh GPU submissions, %llu us per wait, %u shown without new work\n",
+		    fStatStale, fStatStale ? submitWait / fStatStale / NSEC_PER_USEC : 0, fStatStaleShown);
 		if (fFlipCount != 0) {
 			IOLog("MiniIOMobileFramebuffer: flipping: %u frames shown by address, %u of them the window server's surfaces as they are "
 			    "(scanout); %u flushes not taken in 25 ms; %u underruns\n", fStatFlips, fStatScanned, fStatFlushLate, fStatUnderruns);
@@ -3082,6 +3215,7 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 			    surfaces[0]->sid, surfaces[0]->drawn);
 		}
 		fStatSwapsLate = fStatStale = fStatStaleShown = 0;
+		fStatSubmitWait = 0;
 		/*
 		 * The last swap as it came, every five seconds rather than for the first eight: the
 		 * first ones are lost from a long run's log, and with CoreAnimation's GPU renderer the
@@ -3307,7 +3441,12 @@ IOMobileFramebufferUserClient::armVSync(void)
 	if (fVSyncTime <= now || fVSyncTime > now + 2 * period) {
 		fVSyncTime = now + period;
 	}
-	thread_call_enter_delayed(fVSyncCall, fVSyncTime);
+	/* In hardware flip mode this software tick starts the next frame, so it has a display deadline. */
+	if (gHwOn) {
+		thread_call_enter_delayed_with_leeway(fVSyncCall, NULL, fVSyncTime, 0, THREAD_CALL_DELAY_SYS_CRITICAL);
+	} else {
+		thread_call_enter_delayed(fVSyncCall, fVSyncTime);
+	}
 }
 
 /*

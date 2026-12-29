@@ -1,5 +1,5 @@
-/* Enchilada microphone bring-up: SLIMbus service only. Included by adsp845.c.
- * No capture is advertised until NGD/BAM, WCD9340 routing and PCM capture exist.
+/* Enchilada microphone bring-up: Optional SLIMbus power check. Included by adsp845.c.
+ * The probe itself never opens a capture stream.
  * References and limits: docs/enchilada-microphone-bluetooth-20261220.md.
  */
 static int mic845_probe_state;
@@ -51,7 +51,7 @@ static void mic845_probe(void)
 	if (asked == 0) return;
 	if (asked != 1) {
 		mic845_probe_state = -EINVAL;
-		tell("mic845: enchilada_mic=%u unsupported: only stage 1 SLIMbus probe is implemented\n", asked);
+		tell("mic845: enchilada_mic=%u unsupported: use 1 for the SLIMbus probe\n", asked);
 		return;
 	}
 	for (unsigned ms = 0; ms < 1000 && node == 0; ms++) {
@@ -83,6 +83,6 @@ static void mic845_probe(void)
 	/* A timeout can mean the DSP powered up but the response was lost. Always release the vote. */
 	bool released = mic845_request(node, port, 0x21, 1, 1);
 	mic845_probe_state = powered && released ? 4 : -EIO;
-	tell("mic845: probe powered=%u released=%u; PCM capture is NOT implemented: NGD/BAM and WCD9340 route required\n",
+	tell("mic845: probe powered=%u released=%u; power probe only\n",
 	    powered, released);
 }

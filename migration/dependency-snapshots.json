@@ -2,9 +2,9 @@
   "AdrenoMetal": {
     "url": "https://github.com/UniXNU/AdrenoMetal.git",
     "base": "243d63cf43305a85c8119b66b49cb7df4b30b019",
-    "tree": "93ca31120a17b4478790802499ede4c841f1c429",
+    "tree": "386d98e38b089be805293fb17c14024b4a1097e9",
     "patch": "tools/m2v/adrenometal-enchilada.patch",
-    "patch_sha256": "18ffd3901d1f1410f04ad5299655bc714b4af04666ec210da983f51bd947f110"
+    "patch_sha256": "f62edf2d1d0a0bce82386da2206caeb8da3b124f51934e5b3d6994b7637f4c1a"
   },
   "metal2vulkan": {
     "url": "https://github.com/steelbrain/metal2vulkan.git",

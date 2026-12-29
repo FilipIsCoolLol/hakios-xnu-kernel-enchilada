@@ -1,14 +1,14 @@
 /* Enchilada SDM845 playback port, December 2026.
  * SDM845 PAS/SMP2P/GLINK/APR/AFE/ASM transport derived from the local HakiOS
  * fajita driver. Board backend: MAX98927, I2C4 0x3a, active-low reset GPIO69.
- * No receiver/microphone route. This implementation requires phone validation;
+ * WCD9340 AMIC4 input via SLIMbus. This implementation requires phone validation;
  * transport success alone is not audible playback.
  */
 /* SDM845 PAS/SMP2P/GLINK/QRTR/APR/AFE/ASM transport is shared with the 6T.
  * Checked against this phone's OxygenOS 11 FDT: PAS image 1, ADSP carveout
  * 0x8c500000..0x8df00000, SMEM processor 2, SMP2P 443/429, doorbell bits 8/10.
  * Board output: Quaternary MI2S RX/SD1, GPIO58-61, MAX98927 I2C4/0x3a,
- * reset GPIO69 active low. No WCD9340 receiver or microphone is enabled.
+ * reset GPIO69 active low. Input starts on demand in step 17.
  *
  * The root-image service starts stages 1..17 once via
  * kern.hakios.adsp845_start. adsp8=N remains available for diagnostics: 1..11
@@ -79,7 +79,7 @@ static LCK_GRP_DECLARE(adsp_lock_group, "hakios-adsp845");
 
 static void bb_say(const char *format, ...) __printflike(1, 2);
 
-#define STEPS 17
+#define STEPS 25
 #define FIRST_INDEPENDENT_STEP                                                 \
   12 /* the steps from here on do not need the DSP (800 of adsp8=N leaves it   \
         alone) */
@@ -4060,6 +4060,9 @@ off:
 #define AUDIO_STREAM_SDM845 0x1821
 #define AUDIO_ADDRESSES_SDM845 0x10000000ull
 #define AUDIO_STREAM_BITS_SDM845 (1ull << 32) /* 0x1821 & 0xf */
+#define AUDIO_ADDRESSES_6T AUDIO_ADDRESSES_SDM845
+#define AUDIO_STREAM_BITS_6T AUDIO_STREAM_BITS_SDM845
+#define AUDIO_STREAM_6T AUDIO_STREAM_SDM845
 
 extern lck_mtx_t hakios_smmu_lock;
 
@@ -4104,6 +4107,7 @@ static struct {
   vm_offset_t tables;
 } s5_space;
 static vm_offset_t s5_buffer;
+static vm_offset_t mic_cap; /* the microphone's 8 periods for Darwin, after the speaker's in the same SMMU context */
 
 static uint64_t s5_address;
 static volatile uint32_t s5_returned, s5_done, s5_underflows, s5_errors;
@@ -4197,6 +4201,16 @@ static bool s5_space_on(void) {
   for (unsigned n = 0; n < S5_BYTES / 4096; n++) {
     third[(AUDIO_ADDRESSES_SDM845 >> 12 & 0x1ff) + n] =
         kvtophys(s5_buffer + 4096 * n) | AUDIO_PTE;
+  }
+  if (mic_cap == 0 &&
+      kmem_alloc(kernel_map, &mic_cap, S5_BYTES,
+                 KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) !=
+          KERN_SUCCESS) {
+    mic_cap = 0;
+  }
+  for (unsigned n = 0; mic_cap != 0 && n < S5_BYTES / 4096; n++) {
+    third[(AUDIO_ADDRESSES_SDM845 >> 12 & 0x1ff) + S5_BYTES / 4096 + n] =
+        kvtophys(mic_cap + 4096 * n) | AUDIO_PTE;
   }
   /* (and the microphone's, right after: Darwin's recording beside Darwin's
    * playing, both through stream 0x1821) */
@@ -4366,7 +4380,8 @@ static const int16_t s5_tone[48] = {
  * -47 dBFS, hardly heard. 6: the clicks heard, loud media held by the limiter
  * over the top few steps of Darwin's volume.
  */
-#define S8_BELOW_DB 6u
+/* Recover 3 dB on quiet playback while retaining the same peak limiter. */
+#define S8_BELOW_DB 3u
 /* Stage 17 only: a modest +3 dB PCM ceiling above the original -20 dBFS.
  * Keep the fixed codec gain, boost/current limits and diagnostic tone ceiling.
  * This is a digital ceiling, not a calibrated acoustic SPL limit. */
@@ -4939,11 +4954,14 @@ static bool s8_loop(uint32_t handle, uint32_t *sent_out) {
   return !failed && fault == NULL;
 }
 
+static void mic_darwin_start(void);
+static volatile bool mic_darwin_stopping, mic_darwin_running;
+
 static bool step_darwin(void) {
   bool ok;
 
   s8_running = true;
-
+  mic_darwin_start(); /* (the microphone's service for Darwin beside it: up only while Darwin records) */
   ok = stream_play(2);
   s8_running = false;
   return ok;
@@ -5298,9 +5316,1742 @@ out:
   return ok;
 }
 
-/* Playback-only Enchilada build: microphone implementation omitted. */
+/* steps 18 to 20: none (the numbers are kept for the speaker's later steps) */
+static bool
+step_none(void)
+{
+	return true;
+}
+
+/* ---- the microphone: steps 21 to 28 (M1..M8 of lane-b-notes/mic-shortest-path.md) -------------------------------------- */
+/*
+ * The 6T's microphones are the WCD9340's (Tavil): its analog inputs, its ADCs and decimators, and its SLIMbus port to the audio
+ * DSP's AFE (SLIMBUS_0_TX, 0x4001). The application processor talks to the codec only over SLIMbus, through LPASS's NGD (a
+ * satellite of the DSP, which is the bus's master) and its BAM, and only once the DSP has powered them up when asked over QMI
+ * (service 0x301). Agreed to by the user, 11-14: the codec's writes (its reset, MIC BIAS 2.7 V), the SLIMbus pins, the NGD's and
+ * the BAM's registers, SMMU stream 0x1806, the RPMh vote for its MCLK (LN_BB_CLK2), the DSP's SLIMbus and capture commands. No PMIC
+ * write is needed (the codec's supplies are S4A, 1.8 V, always on). Nothing is played. Steps 21 and up do not run 12 to 20.
+ */
+#define MIC_STREAM_6T           0x1806u         /* sdm845.dtsi: the NGD's iommus */
+#define MIC_FIRST_STEP          21u
+
+static struct pin_look mic_pins[] = {
+	{ { "gpio54", TLMM_NORTH + 0x1000u * 54, 0x1000, 0 }, 54, 0, "the codec's interrupt (wcd_intr, not used: polled)" },
+	{ { "gpio64", TLMM_NORTH + 0x1000u * 64, 0x1000, 0 }, 64, 0, "the codec's reset (high: running)" },
+	{ { "gpio70", TLMM_EAST + 0x1000u * 70, 0x1000, 0 }, 70, 1, "SLIMbus clock (lpass_slimbus)" },
+	{ { "gpio71", TLMM_EAST + 0x1000u * 71, 0x1000, 0 }, 71, 1, "SLIMbus data 0 (lpass_slimbus)" },
+	{ { "gpio72", TLMM_EAST + 0x1000u * 72, 0x1000, 0 }, 72, 1, "SLIMbus data 1 (lpass_slimbus)" },
+};
+
+/* an RPMh resource's address in the boot loader's command database (cmd-db), or 0 */
+static uint32_t
+cmd_db_address(const char *name)
+{
+	char id[8] = { 0 };
+	size_t n = strlen(name);
+
+	memcpy(id, name, n < sizeof(id) ? n : sizeof(id));     /* (eight letters fill the id: no room for a NUL; r111 missed lnbclka2) */
+	if (cmd_db == NULL) {
+		cmd_db = (const struct cmd_db_header *)ml_io_map_unmappable(CMD_DB_PHYS, CMD_DB_SIZE, VM_WIMG_WCOMB);
+	}
+	if (!(cmd_db->magic[0] == 0xdb && cmd_db->magic[1] == 0x30 && cmd_db->magic[2] == 0x03 && cmd_db->magic[3] == 0x0c)) {
+		return 0;
+	}
+	for (unsigned s = 0; s < 8; s++) {
+		const struct cmd_db_slave *slave = &cmd_db->slave[s];
+		const struct cmd_db_entry *entry = (const struct cmd_db_entry *)(cmd_db->data + slave->header_offset);
+
+		if (slave->id == 0 || slave->count > 512) {
+			continue;
+		}
+		for (unsigned i = 0; i < slave->count; i++) {
+			if (memcmp(entry[i].id, id, sizeof(id)) == 0) {
+				return entry[i].address;
+			}
+		}
+	}
+	return 0;
+}
+
+/* every resource of cmd-db whose name has "clk" or "bb" in it (the codec's MCLK is one: lnbclka2 is not there on the 6T, r111) */
+static void
+cmd_db_clocks(void)
+{
+	char line[200];
+	int at = 0;
+
+	if (cmd_db == NULL) {
+		cmd_db = (const struct cmd_db_header *)ml_io_map_unmappable(CMD_DB_PHYS, CMD_DB_SIZE, VM_WIMG_WCOMB);
+	}
+	for (unsigned s = 0; s < 8; s++) {
+		const struct cmd_db_slave *slave = &cmd_db->slave[s];
+		const struct cmd_db_entry *entry = (const struct cmd_db_entry *)(cmd_db->data + slave->header_offset);
+
+		if (slave->id == 0 || slave->count > 512) {
+			continue;
+		}
+		for (unsigned i = 0; i < slave->count; i++) {
+			char id[9] = { 0 };
+
+			memcpy(id, entry[i].id, 8);
+			if (strnstr(id, "clk", sizeof(id)) == NULL && strnstr(id, "bb", sizeof(id)) == NULL) {
+				continue;
+			}
+			at += snprintf(line + at, sizeof(line) - (size_t)at, " %s@%#x", id, entry[i].address);
+			if (at > 150) {
+				printf("adsp845: %u: cmd-db clocks (slave %u):%s\n", step, slave->id, line);
+				at = 0;
+			}
+		}
+		if (at > 0) {
+			printf("adsp845: %u: cmd-db clocks (slave %u):%s\n", step, slave->id, line);
+			at = 0;
+		}
+	}
+}
+
+/* what the SMMU does with a stream now: read only */
+static void
+smmu_stream_look(uint32_t stream)
+{
+	uint32_t idr0 = get(&s5_smmu, "idr0", SMMU_IDR0), matches = idr0 & 0xff, found = 0;
+
+	for (uint32_t n = 0; n < matches && SMMU_SMR(n) < 0xc00; n++) {
+		uint32_t smr = rd(s5_smmu.base + SMMU_SMR(n)), s2cr = rd(s5_smmu.base + SMMU_S2CR(n));
+		uint32_t id = smr & 0x7fff, mask = smr >> 16 & 0x7fff;
+
+		if (smr >> 31 && ((id ^ stream) & ~mask) == 0) {
+			static const char *const kinds[] = { "translated (a context)", "PASSED untranslated", "FAULTED", "reserved" };
+
+			printf("adsp845: %u: SMMU stream %#x: match register %u (smr %#x, s2cr %#x): %s, context %u\n", step, stream, n, smr, s2cr,
+			    kinds[s2cr >> 16 & 3], s2cr & 0xff);
+			found++;
+		}
+	}
+	if (found == 0) {
+		printf("adsp845: %u: SMMU stream %#x: no match register covers it (the SMMU's default for unmatched streams applies)\n", step,
+		    stream);
+	}
+}
+
+/* M1: what is there, read only. The NGD and the BAM are not read: before the DSP powers them up (QMI), a read can hang the bus. */
+static bool
+step_mic_survey(void)
+{
+	static const char *const names[] = { "lnbclka2", "lnbclkg2", "lnbclka3", "rfclka2" };
+
+	announce("READ only, for the microphone: cmd-db's LN_BB_CLK2 (the codec's MCLK), gpio54/64/70-72 (the codec's interrupt and "
+	    "reset, SLIMbus), the DSP's QRTR services 0x301 (SLIMbus) and 0x42 (the audio PD), SMMU stream 0x1806 (the NGD's); NOT the NGD "
+	    "nor the BAM");
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		uint32_t address = cmd_db_address(names[i]);
+
+		printf("adsp845: %u: cmd-db \"%s\": %s%#x\n", step, names[i], address ? "at " : "NOT THERE ", address);
+	}
+	for (unsigned i = 0; i < sizeof(mic_pins) / sizeof(mic_pins[0]); i++) {
+		uint32_t ctl = get(&mic_pins[i].page, "control", 0), io = get(&mic_pins[i].page, "I/O", 4);
+
+		printf("adsp845: %u: gpio%u (%s): control %#x (function %u%s, %s, pull %u), I/O %#x (reads %u, would drive %u)\n", step,
+		    mic_pins[i].number, mic_pins[i].what, ctl, (ctl >> 2) & 0xf, ((ctl >> 2) & 0xf) == mic_pins[i].function ? ", as wanted" :
+		    ", NOT as wanted", (ctl & (1u << 9)) ? "an output" : "an input", ctl & 3, io, io & 1, (io >> 1) & 1);
+	}
+	for (unsigned i = 0; i < sizeof(qrtr_servers) / sizeof(qrtr_servers[0]); i++) {
+		if (qrtr_servers[i].there && (qrtr_servers[i].service == 0x301 || qrtr_servers[i].service == 0x42)) {
+			printf("adsp845: %u: QRTR service %#x instance %u at node %u port %u\n", step, qrtr_servers[i].service,
+			    qrtr_servers[i].instance, qrtr_servers[i].node, qrtr_servers[i].port);
+		}
+	}
+	cmd_db_clocks();
+	smmu_stream_look(MIC_STREAM_6T);
+	smmu_stream_look(AUDIO_STREAM_6T);
+	printf("adsp845: %u: over; nothing was written\n", step);
+	return true;
+}
 
 #include "hakios.mic845.inc"
+
+static bool
+mic_slimbus_power(bool on)
+{
+	uint32_t node = 0, port = 0;
+	for (unsigned ms = 0; ms < 5000 && !node; ms += 100) {
+		lck_mtx_lock(&mic845_qmi_lock);
+		for (unsigned i = 0; i < sizeof(qrtr_servers) / sizeof(qrtr_servers[0]); i++) {
+			if (qrtr_servers[i].there && qrtr_servers[i].service == 0x301 &&
+			    (qrtr_servers[i].instance & 0xff) == 1) {
+				node = qrtr_servers[i].node;
+				port = qrtr_servers[i].port;
+				break;
+			}
+		}
+		lck_mtx_unlock(&mic845_qmi_lock);
+		if (!node) sleep_ms(100);
+	}
+	if (!node || (on && !mic845_request(node, port, 0x20, 0, 2))) return false;
+	return mic845_request(node, port, 0x21, on ? 2 : 1, 1);
+}
+
+static struct block mic_ngd = { "slim ngd", 0x171c0000u, 0x2000, 0 };
+static struct block mic_bam_top = { "slim bam", 0x17184000u, 0x5000, 0 };        /* (to 0x17189000: BAM_REVISION, the EE masks) */
+static struct block mic_bam_pipes = { "slim bam pipes 3, 4", 0x1719a000u, 0x2000, 0 };  /* P_CTRL of pipe n: 0x17184000 + 0x13000 + n * 0x1000 */
+
+/* M2: QMI, and then -- only then -- the NGD's and the BAM's identities read */
+static bool
+step_mic_qmi(void)
+{
+	bool ok;
+
+	announce("ASK the DSP's SLIMbus service over QMI (select instance 0 MASTER, power ACTIVE); only if it agrees, READ the NGD's version "
+	    "and status and the BAM's revision and pipes; then power INACTIVE. Nothing else is written");
+	ok = mic_slimbus_power(true);
+	if (!ok) {
+		printf("adsp845: %u: the SLIMbus is not powered: the NGD and the BAM are not touched\n", step);
+		return false;
+	}
+	sleep_ms(10);
+	printf("adsp845: %u: NGD: version %#x (%u.%u), NGD 1 config %#x, status %#x (logical address %s)\n", step,
+	    get(&mic_ngd, "version", 0), get(&mic_ngd, "version", 0) >> 28, get(&mic_ngd, "version", 0) >> 16 & 0xfff,
+	    get(&mic_ngd, "ngd 1 config", 0x1000), get(&mic_ngd, "ngd 1 status", 0x1004),
+	    (get(&mic_ngd, "ngd 1 status", 0x1004) & 2) ? "SET" : "not set");
+	printf("adsp845: %u: BAM: revision %#x, %u pipes, EE 1's interrupt mask %#x; pipe 3 control %#x, pipe 4 control %#x\n", step,
+	    get(&mic_bam_top, "revision", 0x1000), get(&mic_bam_top, "pipes", 0x1008) & 0xff, get(&mic_bam_top, "ee 1 mask", 0x4004),
+	    get(&mic_bam_pipes, "pipe 3 control", 0), get(&mic_bam_pipes, "pipe 4 control", 0x1000));
+	ok = mic_slimbus_power(false);
+	printf("adsp845: %u: over: %s\n", step, ok ? "the SLIMbus powered down again" : "the power down NOT confirmed");
+	return true;
+}
+
+
+/* ---- M3: the NGD's messages through the BAM (pipe 3 in, pipe 4 out), and the satellite's handshake with the master ---- */
+/*
+ * The NGD's stream through a context of ours. The BAM's addresses are 32 bits (r113: our page at 0x23c110000 was asked for as
+ * 0x3c110004, a fault), so its page is shown to it at MIC_IOVA, below 4 GB, through three tables of ours.
+ */
+#define MIC_IOVA                0x20000000ull
+static vm_offset_t mic_dma;             /* the NGD's page: the BAM's two FIFOs and the message buffers */
+static uint64_t mic_dma_phys;
+static struct block mic_smmu_second = { "apps smmu", 0, 0x1000, 0 };
+static struct block mic_smmu_context = { "apps smmu, the microphone's context", 0, 0x1000, 0 };
+static struct {
+	bool on;
+	uint32_t match, context, old_smr, old_s2cr, old_sctlr;
+	vm_offset_t root;
+} mic_space;
+
+static bool
+mic_space_on(void)
+{
+	bool used[256] = { false };
+	uint32_t scr0 = get(&s5_smmu, "scr0", SMMU_SCR0), idr0 = get(&s5_smmu, "idr0", SMMU_IDR0);
+	uint32_t idr1 = get(&s5_smmu, "idr1", SMMU_IDR1), matches = idr0 & 0xff, contexts = idr1 & 0xff, page, pages;
+	uint64_t ttbr, *root, *second, *third;
+
+	if (scr0 & 1u << 3 || mic_dma == 0) {
+		return false;
+	}
+	page = idr1 >> 31 ? 0x10000 : 0x1000;
+	pages = 2u << (idr1 >> 28 & 7);
+	mic_space.match = ~0u;
+	for (uint32_t n = 0; n < matches && SMMU_SMR(n) < 0xc00; n++) {
+		uint32_t smr = rd(s5_smmu.base + SMMU_SMR(n)), s2cr = rd(s5_smmu.base + SMMU_S2CR(n));
+
+		if (smr >> 31) {
+			used[s2cr & 0xff] = true;
+			if ((((smr & 0x7fff) ^ MIC_STREAM_6T) & ~(smr >> 16 & 0x7fff)) == 0) {
+				printf("adsp845: %u: match register %u covers stream 0x1806 already (smr %#x, s2cr %#x): left alone\n", step, n, smr, s2cr);
+				return false;
+			}
+		} else if (mic_space.match == ~0u) {
+			mic_space.match = n;
+			mic_space.old_smr = smr;
+			mic_space.old_s2cr = s2cr;
+		}
+	}
+	if (s5_space.on) {
+		used[s5_space.context] = true;
+	}
+	for (;;) {
+		for (mic_space.context = 0; mic_space.context < contexts && used[mic_space.context]; mic_space.context++) {
+		}
+		if (mic_space.match == ~0u || mic_space.context >= contexts) {
+			printf("adsp845: %u: the SMMU has no match register or no context left for stream 0x1806\n", step);
+			return false;
+		}
+		mic_smmu_second.phys = s5_smmu.phys + page;
+		mic_smmu_context.phys = s5_smmu.phys + (pages + mic_space.context) * page;
+		mic_space.old_sctlr = get(&mic_smmu_context, "sctlr", SMMU_CB_SCTLR);
+		if (!(mic_space.old_sctlr & 1)) {
+			break;
+		}
+		printf("adsp845: %u: context %u is on with no stream through it: somebody's, left alone; the next free one\n", step,
+		    mic_space.context);
+		used[mic_space.context] = true;
+	}
+	if (mic_space.root == 0 &&
+	    kmem_alloc(kernel_map, &mic_space.root, 3 * 4096, KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+		mic_space.root = 0;
+		return false;
+	}
+	root = (uint64_t *)mic_space.root;
+	second = (uint64_t *)(mic_space.root + 4096);
+	third = (uint64_t *)(mic_space.root + 8192);
+	bzero(root, 3 * 4096);
+	root[MIC_IOVA >> 30 & 0x1ff] = kvtophys((vm_offset_t)second) | 3;
+	second[MIC_IOVA >> 21 & 0x1ff] = kvtophys((vm_offset_t)third) | 3;
+	third[MIC_IOVA >> 12 & 0x1ff] = mic_dma_phys | AUDIO_PTE;
+	for (vm_offset_t line = mic_space.root; line < mic_space.root + 3 * 4096; line += 64) {
+		__asm__ volatile ("dc civac, %0" : : "r" (line));
+	}
+	__asm__ volatile ("dsb sy");
+	ttbr = kvtophys(mic_space.root) | (uint64_t)mic_space.context << 48;
+	printf("adsp845: %u: THE SMMU IS ABOUT TO BE WRITTEN: context %u gets our tables (our page %#llx shown at %#llx), match register %u "
+	    "sends stream 0x1806 (mask 0) through it\n", step, mic_space.context, mic_dma_phys, MIC_IOVA, mic_space.match);
+	put(&mic_smmu_context, "sctlr", SMMU_CB_SCTLR, 0);
+	put(&mic_smmu_second, "cba2r", SMMU_CBA2R(mic_space.context), 1);
+	put(&mic_smmu_second, "cbar", SMMU_CBAR(mic_space.context), SMMU_CBAR_STAGE_1);
+	put(&mic_smmu_context, "tcr2", SMMU_CB_TCR2, SMMU_TCR2);
+	put(&mic_smmu_context, "tcr", SMMU_CB_TCR, SMMU_TCR_39_BITS);
+	put(&mic_smmu_context, "ttbr0, low", SMMU_CB_TTBR0, (uint32_t)ttbr);
+	put(&mic_smmu_context, "ttbr0, high", SMMU_CB_TTBR0 + 4, (uint32_t)(ttbr >> 32));
+	put(&mic_smmu_context, "ttbr1, low", SMMU_CB_TTBR1, 0);
+	put(&mic_smmu_context, "ttbr1, high", SMMU_CB_TTBR1 + 4, 0);
+	put(&mic_smmu_context, "mair0", SMMU_CB_MAIR0, SMMU_MAIR0);
+	put(&mic_smmu_context, "mair1", SMMU_CB_MAIR1, 0);
+	put(&mic_smmu_context, "fsr", SMMU_CB_FSR, SMMU_FSR_ALL);
+	put(&mic_smmu_context, "tlbiasid", SMMU_CB_TLBIASID, mic_space.context);
+	put(&mic_smmu_context, "tlbsync", SMMU_CB_TLBSYNC, 1);
+	for (unsigned ms = 0; rd(mic_smmu_context.base + SMMU_CB_TLBSTATUS) & 1; ms++) {
+		if (ms == 100) {
+			return false;
+		}
+		sleep_ms(1);
+	}
+	put(&mic_smmu_context, "sctlr", SMMU_CB_SCTLR, SMMU_SCTLR_ON);
+	mic_space.on = true;
+	put(&s5_smmu, "s2cr", SMMU_S2CR(mic_space.match), mic_space.context);
+	put(&s5_smmu, "smr", SMMU_SMR(mic_space.match), 1u << 31 | MIC_STREAM_6T);
+	if (get(&s5_smmu, "smr", SMMU_SMR(mic_space.match)) != (1u << 31 | MIC_STREAM_6T)) {
+		printf("adsp845: %u: THE SMMU DID NOT TAKE THE MATCH REGISTER for stream 0x1806\n", step);
+		return false;
+	}
+	printf("adsp845: %u: STREAM 0x1806 GOES THROUGH CONTEXT %u of the SMMU, our page at %#llx\n", step, mic_space.context, MIC_IOVA);
+	return true;
+}
+
+static void
+mic_space_off(void)
+{
+	uint32_t status;
+
+	if (!mic_space.on) {
+		return;
+	}
+	status = rd(mic_smmu_context.base + SMMU_CB_FSR);
+	printf("adsp845: %u: the SMMU %s the NGD's stream (context %u: status %#x, address %#x)\n", step,
+	    (status & SMMU_FSR_ALL) ? "REFUSED SOMETHING TO" : "refused nothing to", mic_space.context, status,
+	    rd(mic_smmu_context.base + SMMU_CB_FAR));
+	put(&s5_smmu, "smr (given back)", SMMU_SMR(mic_space.match), mic_space.old_smr);
+	put(&s5_smmu, "s2cr (given back)", SMMU_S2CR(mic_space.match), mic_space.old_s2cr);
+	put(&mic_smmu_context, "sctlr (given back)", SMMU_CB_SCTLR, mic_space.old_sctlr);
+	mic_space.on = false;
+}
+
+/* the BAM's pipes: their registers (Linux's bam_dma.c, v1.7: pipe n's at 0x13000 + n * 0x1000 of the BAM) */
+#define BAM_P_CTRL              0x000
+#define BAM_P_RST               0x004
+#define BAM_P_IRQ_STTS          0x010
+#define BAM_P_IRQ_CLR           0x014
+#define BAM_P_IRQ_EN            0x018
+#define BAM_P_SW_OFSTS          0x800
+#define BAM_P_EVNT_REG          0x818
+#define BAM_P_DESC_FIFO_ADDR    0x81c
+#define BAM_P_FIFO_SIZES        0x820
+#define BAM_P_EN                (1u << 1)
+#define BAM_P_DIRECTION         (1u << 3)       /* into memory (the device's to us): the RX pipe */
+#define BAM_P_SYS_MODE          (1u << 5)
+#define BAM_DESC_INT            0x8000u
+#define BAM_DESC_EOT            0x4000u
+#define MIC_FIFO_DESCS          64u             /* a pipe's descriptor FIFO: 512 bytes */
+#define MIC_MSG_LEN             40u             /* a message buffer (SLIM_MSGQ_BUF_LEN) */
+#define MIC_RX_BUFS             32u
+#define MIC_TX_BUFS             32u
+struct bam_desc {
+	uint32_t address;
+	uint16_t size, flags;
+};
+/* one page for it all, contiguous: the two FIFOs, then the RX buffers, then the TX buffers (mic_dma, declared above) */
+#define MIC_RX_FIFO             0u
+#define MIC_TX_FIFO             (MIC_FIFO_DESCS * 8u)
+#define MIC_RX_BUF(i)           (2u * MIC_FIFO_DESCS * 8u + MIC_MSG_LEN * (i))
+#define MIC_TX_BUF(i)           (MIC_RX_BUF(MIC_RX_BUFS) + MIC_MSG_LEN * (i))
+static uint32_t mic_rx_tail, mic_tx_tail, mic_rx_seen, mic_tx_next;
+static bool mic_pipes_on, mic_pins_saved;
+
+static vm_offset_t
+mic_pipe(unsigned pipe)
+{
+	return mic_bam_pipes.base + (pipe - 3u) * 0x1000u;
+}
+
+static void
+mic_dma_flush(void)
+{
+	for (vm_offset_t line = mic_dma; line < mic_dma + 4096; line += 64) {
+		__asm__ volatile ("dc civac, %0" : : "r" (line));
+	}
+	__asm__ volatile ("dsb sy");
+}
+
+static void
+mic_pipe_on(unsigned pipe, uint32_t fifo, bool rx)
+{
+	vm_offset_t p = mic_pipe(pipe);
+	uint32_t mask = get(&mic_bam_top, "ee 1 mask", 0x4004);
+
+	wr(p + BAM_P_RST, 1);
+	__asm__ volatile ("dsb sy");
+	wr(p + BAM_P_RST, 0);
+	wr(p + BAM_P_DESC_FIFO_ADDR, (uint32_t)(MIC_IOVA + fifo));
+	wr(p + BAM_P_FIFO_SIZES, MIC_FIFO_DESCS * 8u);
+	wr(p + BAM_P_IRQ_EN, 0x31);
+	put(&mic_bam_top, "ee 1 mask", 0x4004, mask | 1u << pipe);
+	wr(p + BAM_P_CTRL, BAM_P_EN | BAM_P_SYS_MODE | (rx ? BAM_P_DIRECTION : 0));
+	__asm__ volatile ("dsb sy");
+	printf("adsp845: %u: BAM pipe %u (%s) on: FIFO at %#llx, control %#x, offsets %#x\n", step, pipe, rx ? "in, the NGD's to us" :
+	    "out, ours to the NGD", MIC_IOVA + fifo, rd(p + BAM_P_CTRL), rd(p + BAM_P_SW_OFSTS));
+}
+
+static void
+mic_pipe_off(unsigned pipe)
+{
+	vm_offset_t p = mic_pipe(pipe);
+
+	wr(p + BAM_P_CTRL, 0);
+	wr(p + BAM_P_RST, 1);
+	__asm__ volatile ("dsb sy");
+	wr(p + BAM_P_RST, 0);
+	put(&mic_bam_top, "ee 1 mask", 0x4004, get(&mic_bam_top, "ee 1 mask", 0x4004) & ~(1u << pipe));
+}
+
+/* a descriptor into a pipe's FIFO, and the pipe told */
+static void
+mic_pipe_post(unsigned pipe, uint32_t fifo, uint32_t *tail, uint32_t address, uint16_t size)
+{
+	struct bam_desc *d = (struct bam_desc *)(mic_dma + fifo) + *tail;
+
+	d->address = address;
+	d->size = size;
+	d->flags = BAM_DESC_INT | BAM_DESC_EOT;
+	*tail = (*tail + 1) % MIC_FIFO_DESCS;
+	mic_dma_flush();
+	wr(mic_pipe(pipe) + BAM_P_EVNT_REG, *tail * 8u);
+	__asm__ volatile ("dsb sy");
+}
+
+/* a message out (its bytes as the NGD wants them, padded to words); true when the BAM has taken it and no NACK came */
+static bool
+mic_ngd_send(const uint8_t *message, uint32_t length, const char *what)
+{
+	uint32_t at = MIC_TX_BUF(mic_tx_next % MIC_TX_BUFS), padded = (length + 3) & ~3u, stat;
+	uint64_t began = now_us();
+
+	mic_tx_next++;
+	bzero((void *)(mic_dma + at), MIC_MSG_LEN);
+	memcpy((void *)(mic_dma + at), message, length);
+	mic_pipe_post(4, MIC_TX_FIFO, &mic_tx_tail, (uint32_t)(MIC_IOVA + at), (uint16_t)padded);
+	while ((rd(mic_pipe(4) + BAM_P_SW_OFSTS) & 0xffff) != mic_tx_tail * 8u) {
+		if (now_us() - began > 200000) {
+			printf("adsp845: %u: SLIMbus %s: THE BAM HAS NOT TAKEN IT in 200 ms (offsets %#x, tail %u)\n", step, what,
+			    rd(mic_pipe(4) + BAM_P_SW_OFSTS), mic_tx_tail);
+			return false;
+		}
+		sleep_ms(1);
+	}
+	sleep_ms(2);
+	stat = get(&mic_ngd, "ngd 1 interrupts", 0x1014);
+	wr(mic_ngd.base + 0x1018, stat);
+	printf("adsp845: %u: SLIMbus %s: sent (%u bytes; the NGD's interrupts %#x%s)\n", step, what, length, stat,
+	    (stat & 1u << 25) ? ": NACKED" : (stat & (1u << 26 | 1u << 27 | 1u << 29)) ? ": AN ERROR" : "");
+	return (stat & (1u << 25 | 1u << 26 | 1u << 27 | 1u << 29)) == 0;
+}
+
+/* the next message in, if any within ms: its bytes copied out, its length returned (0: none). The RX buffer goes back to the pipe. */
+static uint32_t
+mic_ngd_receive(uint8_t *out, uint32_t room, unsigned ms)
+{
+	uint64_t began = now_us();
+
+	for (;;) {
+		uint32_t done = (rd(mic_pipe(3) + BAM_P_SW_OFSTS) & 0xffff) / 8u;
+
+		if (done != mic_rx_seen) {
+			uint32_t index = mic_rx_seen % MIC_RX_BUFS, at = MIC_RX_BUF(index), length;
+
+			mic_dma_flush();
+			length = ((const uint8_t *)(mic_dma + at))[0] & 0x1f;
+			length = length < 4 ? 4 : length > MIC_MSG_LEN ? MIC_MSG_LEN : length;
+			memcpy(out, (const void *)(mic_dma + at), length < room ? length : room);
+			mic_rx_seen = (mic_rx_seen + 1) % MIC_FIFO_DESCS;
+			mic_pipe_post(3, MIC_RX_FIFO, &mic_rx_tail, (uint32_t)(MIC_IOVA + at), MIC_MSG_LEN);
+			wr(mic_ngd.base + 0x1018, get(&mic_ngd, "ngd 1 interrupts", 0x1014));
+			return length;
+		}
+		if (now_us() - began > (uint64_t)ms * 1000) {
+			return 0;
+		}
+		sleep_ms(1);
+	}
+}
+
+static void
+mic_say_message(const char *what, const uint8_t *m, uint32_t length)
+{
+	char text[3 * 16 + 1] = "";
+
+	for (uint32_t i = 0; i < length && i < 16; i++) {
+		snprintf(text + 3 * i, 4, "%02x ", m[i]);
+	}
+	printf("adsp845: %u: SLIMbus %s: %u bytes (mt %u, mc %#x): %s\n", step, what, length, m[0] >> 5, m[1], text);
+}
+
+static uint32_t mic_ngd_old_cfg, mic_pins_old[3];
+static bool mic_ngd_on;
+
+/* the bus up to the satellite's handshake: SLIMbus pins, SMMU, pipes, NGD; true once the master's capability is answered */
+static bool
+mic_bus_up(void)
+{
+	uint8_t m[MIC_MSG_LEN];
+	uint32_t length;
+	bool told = false;
+
+	if (!mic_slimbus_power(true)) {
+		return false;
+	}
+	/* (mapped here: the steps before that mapped them on their way -- 22's reads -- are not run for Darwin's recording, r122's panic) */
+	need(&mic_ngd);
+	need(&mic_bam_top);
+	need(&mic_bam_pipes);
+	for (unsigned i = 0; i < 3; i++) {
+		mic_pins_old[i] = get(&mic_pins[2 + i].page, "control", 0);
+		if (((mic_pins_old[i] >> 2) & 0xf) != 1) {
+			put(&mic_pins[2 + i].page, "control (lpass_slimbus)", 0, (mic_pins_old[i] & ~0x3fcu) | 1u << 2 | 1u << 6);
+		}
+	}
+	mic_pins_saved = true;
+	if (mic_dma == 0 && kmem_alloc(kernel_map, &mic_dma, 4096, KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+		mic_dma = 0;
+		return false;
+	}
+	bzero((void *)mic_dma, 4096);
+	mic_dma_phys = kvtophys(mic_dma);
+	lck_mtx_lock(&hakios_smmu_lock);
+	if (!mic_space_on()) {
+		lck_mtx_unlock(&hakios_smmu_lock);
+		return false;
+	}
+	lck_mtx_unlock(&hakios_smmu_lock);
+	mic_rx_tail = mic_tx_tail = mic_rx_seen = mic_tx_next = 0;
+	printf("adsp845: %u: the NGD's message buffers at %#llx, shown at %#llx (its FIFOs, %u in, %u out)\n", step, mic_dma_phys, MIC_IOVA,
+	    MIC_RX_BUFS, MIC_TX_BUFS);
+	mic_ngd_old_cfg = get(&mic_ngd, "ngd 1 config", 0x1000);
+	/*
+	 * An NGD with a logical address already is still known to the master (the DSP, the bus's framer): it does not send
+	 * its capability again, and waiting for it made every recording after the first of a boot fail ("no handshake").
+	 * Linux's qcom-ngd-ctrl.c, qcom_slim_ngd_enable(): with NGD_LADDR set, the queues are set up and no capability
+	 * exchange is waited for.
+	 */
+	if (get(&mic_ngd, "ngd 1 status", 0x1004) & 2) {
+		printf("adsp845: %u: the NGD has a logical address already: still known to the master, no handshake waited for\n", step);
+		told = true;
+	}
+	mic_pipe_on(3, MIC_RX_FIFO, true);
+	mic_pipe_on(4, MIC_TX_FIFO, false);
+	mic_pipes_on = true;
+	for (unsigned i = 0; i < MIC_RX_BUFS; i++) {
+		mic_pipe_post(3, MIC_RX_FIFO, &mic_rx_tail, (uint32_t)(MIC_IOVA + MIC_RX_BUF(i)), MIC_MSG_LEN);
+	}
+	put(&mic_ngd, "ngd 1 interrupt enables", 0x1010, 0xfe000000u);
+	put(&mic_ngd, "ngd 1 rx message queue", 0x1008, get(&mic_ngd, "ngd 1 rx message queue", 0x1008) | 0x10000u);
+	put(&mic_ngd, "ngd 1 config (enabled, both queues)", 0x1000, mic_ngd_old_cfg | 7u);
+	mic_ngd_on = true;
+	for (unsigned tries = 0; tries < 20 && !told; tries++) {
+		length = mic_ngd_receive(m, sizeof(m), 100);
+		if (length == 0) {
+			continue;
+		}
+		mic_say_message("in", m, length);
+		if ((m[0] >> 5) == 6 && m[1] == 0x00) {
+			/* the master's capability: our report back (mt 6, mc 1, to the manager 0xff; magic, version, protocol) */
+			static const uint8_t report[] = { 7 | 6 << 5, 0x01, 0xff, 0xd9, 0xc5, 0x01, 0x01 };
+
+			printf("adsp845: %u: SLIM SAT: THE MASTER'S CAPABILITY RECEIVED\n", step);
+			for (unsigned r = 0; r < 10 && !told; r++) {
+				told = mic_ngd_send(report, sizeof(report), "REPORT_SATELLITE");
+				if (!told) {
+					sleep_ms(10);
+				}
+			}
+		}
+	}
+	printf("adsp845: %u: %s; the NGD's status %#x (logical address %s)\n", step, told ? "THE SATELLITE IS KNOWN TO THE MASTER" :
+	    "NO HANDSHAKE WITH THE MASTER", get(&mic_ngd, "ngd 1 status", 0x1004),
+	    (get(&mic_ngd, "ngd 1 status", 0x1004) & 2) ? "SET" : "not set");
+	return told;
+}
+
+static void
+mic_bus_down(void)
+{
+	if (mic_ngd_on) {
+		put(&mic_ngd, "ngd 1 interrupt enables (off)", 0x1010, 0);
+		put(&mic_ngd, "ngd 1 config (given back)", 0x1000, mic_ngd_old_cfg);
+		mic_ngd_on = false;
+	}
+	if (mic_pipes_on) {
+		mic_pipe_off(3);
+		mic_pipe_off(4);
+		mic_pipes_on = false;
+	}
+	lck_mtx_lock(&hakios_smmu_lock);
+	mic_space_off();
+	lck_mtx_unlock(&hakios_smmu_lock);
+	for (unsigned i = 0; i < 3; i++) {
+		if (mic_pins_saved) {
+			put(&mic_pins[2 + i].page, "control (given back)", 0, mic_pins_old[i]);
+		}
+	}
+	mic_pins_saved = false;
+	mic_slimbus_power(false);
+}
+
+/* M3: the bus up to the handshake, and down again */
+static bool
+step_mic_bus(void)
+{
+	bool ok;
+
+	announce("ASK the DSP to power the SLIMbus; WRITE gpio70-72 to lpass_slimbus, SMMU stream 0x1806 through a context of ours, the "
+	    "BAM's pipes 3 and 4 (EE 1), the NGD (interrupts, its message queues, enabled); wait for the master's capability and answer it; "
+	    "then everything off and given back");
+	ok = mic_bus_up();
+	mic_bus_down();
+	printf("adsp845: %u: over: %s\n", step, ok ? "THE HANDSHAKE WAS MADE" : "no handshake");
+	return ok;
+}
+
+/* ---- M4: the codec's clock and reset, its logical addresses, its identity and its bring-up ------------------------------------ */
+/* an RPMh resource written through TCS 0 (as rails() does for cx.lvl); true when RPMh says done */
+static bool
+rpmh_vote(const char *what, uint32_t address, uint32_t value)
+{
+	uint32_t done = 0;
+	uint64_t began;
+
+	need(&rsc);
+	lck_mtx_lock(&hakios_rsc_lock);
+	if (rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_STATUS) == 0) {
+		lck_mtx_unlock(&hakios_rsc_lock);
+		printf("adsp845: %u: TCS %u of the sequencer is busy: %s not asked\n", step, RPMH_TCS, what);
+		return false;
+	}
+	printf("adsp845: %u: about to ask RPMh, through TCS %u, for %s: %#x = %u\n", step, RPMH_TCS, what, address, value);
+	wr(rsc.base + RSC_IRQ_CLEAR, 1u << RPMH_TCS);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_COMMAND(0), MSGID_WRITE_WAITED);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_COMMAND(0) + 4, address);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_COMMAND(0) + 8, value);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_WAIT_FOR_DONE, 1);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_ENABLED, 1);
+	settle();
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL, rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL) & ~TCS_TRIGGER);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL, rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL) | TCS_ACTIVE_MODE);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL, rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL) | TCS_TRIGGER);
+	began = now_us();
+	while (now_us() - began < 100000) {
+		done = rd(rsc.base + RSC_IRQ_STATUS) & (1u << RPMH_TCS);
+		if (done) {
+			break;
+		}
+		sleep_us(50);
+	}
+	printf("adsp845: %u: RPMh %s for %s after %llu us; the command's status %#x\n", step, done ? "HAS DONE IT" : "HAS NOT SAID DONE",
+	    what, now_us() - began, rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_COMMAND(0) + 12));
+	wr(rsc.base + RSC_IRQ_CLEAR, 1u << RPMH_TCS);
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL, rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL) & ~(TCS_TRIGGER | TCS_ACTIVE_MODE));
+	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_ENABLED, 0);
+	lck_mtx_unlock(&hakios_rsc_lock);
+	return done != 0;
+}
+
+static uint8_t mic_tid = 1, mic_la_ifd, mic_la_codec, mic_page = 0xff;
+static uint32_t mic_mclk;               /* lnbclka2's address in cmd-db, when the vote is ours to give back */
+static uint32_t mic_reset_ctl, mic_reset_io;
+static bool mic_reset_ours;
+
+/* wait for the answer to tid (a REPLY_VALUE 0x64, an ADDR_REPLY 0x0e or a GENERIC_ACK 0x25): its data from byte 4 */
+static uint32_t
+mic_ngd_answer(uint8_t tid, uint8_t *data, uint32_t room, unsigned ms)
+{
+	uint8_t m[MIC_MSG_LEN];
+	uint64_t began = now_us();
+
+	while (now_us() - began < (uint64_t)ms * 1000) {
+		uint32_t length = mic_ngd_receive(m, sizeof(m), 20);
+
+		if (length == 0) {
+			continue;
+		}
+		if ((m[1] == 0x64 || m[1] == 0x0e || m[1] == 0x25) && length >= 4 && m[3] == tid) {
+			uint32_t n = length - 4 < room ? length - 4 : room;
+
+			memcpy(data, m + 4, n);
+			return n ? n : 1;
+		}
+		mic_say_message("in (not the answer waited for)", m, length);
+	}
+	return 0;
+}
+
+/* ADDR_QUERY to the manager: the logical address of the device whose enumeration address is ea (0: none) */
+static uint8_t
+mic_laddr(const uint8_t ea[6], const char *what)
+{
+	/* (r114: five tries in the first ~0.3 s after the reset all had an empty answer: the device needs its time to report present) */
+	for (unsigned tries = 0; tries < 30; tries++) {
+		/* (the first byte's length is the whole message's, 10: r114/r115's 9 cut the enumeration address short, an empty answer) */
+		uint8_t q[10] = { 10 | 2 << 5, 0x0d, 0xff, mic_tid, ea[0], ea[1], ea[2], ea[3], ea[4], ea[5] }, r[16] = { 0 };
+		uint8_t tid = mic_tid++;
+		uint32_t n;
+
+		if (!mic_ngd_send(q, sizeof(q), "ADDR_QUERY")) {
+			sleep_ms(20);
+			continue;
+		}
+		n = mic_ngd_answer(tid, r, sizeof(r), 300);
+		if (n >= 7 && (r[0] | r[1] | r[2] | r[3] | r[4] | r[5]) != 0) {
+			printf("adsp845: %u: SLIMbus: %s has logical address %#x\n", step, what, r[6]);
+			return r[6];
+		}
+		if (tries % 5 == 0) {
+			printf("adsp845: %u: SLIMbus: %s: %s (try %u; the NGD's status %#x, its interrupts %#x)\n", step, what,
+			    n ? "not on the bus (an empty answer)" : "no answer", tries + 1, get(&mic_ngd, "ngd 1 status", 0x1004),
+			    get(&mic_ngd, "ngd 1 interrupts", 0x1014));
+		}
+		sleep_ms(100);
+	}
+	return 0;
+}
+
+/* a value element of a device: REQUEST_VALUE (0x60, a tid) and its REPLY_VALUE; n bytes (1 or 2) */
+static bool
+mic_ve_read(uint8_t la, uint16_t element, uint8_t *value, uint32_t n)
+{
+	uint8_t slice = n == 1 ? 0 : 1, tid = mic_tid++;
+	uint16_t ec = (uint16_t)(slice | 1u << 3 | (element & 0xfffu) << 4);
+	uint8_t q[6] = { 6 | 0 << 5, 0x60, la, tid, (uint8_t)ec, (uint8_t)(ec >> 8) }, r[16] = { 0 };
+
+	if (!mic_ngd_send(q, sizeof(q), "REQUEST_VALUE")) {
+		return false;
+	}
+	if (mic_ngd_answer(tid, r, sizeof(r), 200) < n) {
+		printf("adsp845: %u: SLIMbus: element %#x of %#x: no answer\n", step, element, la);
+		return false;
+	}
+	memcpy(value, r, n);
+	return true;
+}
+
+/* a value element written: CHANGE_VALUE (0x68), one byte, no answer */
+static bool
+mic_ve_write(uint8_t la, uint16_t element, uint8_t value)
+{
+	uint16_t ec = (uint16_t)(0 | 1u << 3 | (element & 0xfffu) << 4);
+	uint8_t q[6] = { 6 | 0 << 5, 0x68, la, (uint8_t)ec, (uint8_t)(ec >> 8), value };
+
+	return mic_ngd_send(q, sizeof(q), "CHANGE_VALUE");
+}
+
+/* the codec's registers: a page (r >> 8) in element 0x800, then element 0x800 + (r & 0xff) */
+static bool
+mic_codec_read(uint16_t r, uint8_t *value)
+{
+	if ((r >> 8) != mic_page) {
+		if (!mic_ve_write(mic_la_codec, 0x800, (uint8_t)(r >> 8))) {
+			return false;
+		}
+		mic_page = (uint8_t)(r >> 8);
+	}
+	return mic_ve_read(mic_la_codec, (uint16_t)(0x800 + (r & 0xff)), value, 1);
+}
+
+static bool
+mic_codec_write(uint16_t r, uint8_t value, const char *what)
+{
+	uint8_t back = 0;
+
+	if ((r >> 8) != mic_page) {
+		if (!mic_ve_write(mic_la_codec, 0x800, (uint8_t)(r >> 8))) {
+			return false;
+		}
+		mic_page = (uint8_t)(r >> 8);
+	}
+	if (!mic_ve_write(mic_la_codec, (uint16_t)(0x800 + (r & 0xff)), value) || !mic_codec_read(r, &back)) {
+		printf("adsp845: %u: codec %#06x (%s) <- %#04x: NOT SENT OR NOT READ BACK\n", step, r, what, value);
+		return false;
+	}
+	printf("adsp845: %u: codec %#06x (%s) <- %#04x: reads %#04x%s\n", step, r, what, value, back, back == value ? "" : " (NOT WHAT WAS WRITTEN)");
+	return true;
+}
+
+static bool
+mic_codec_up(void)
+{
+	static const uint8_t ea_ifd[6] = { 0, 0, 0x50, 0x02, 0x17, 0x02 }, ea_codec[6] = { 0, 1, 0x50, 0x02, 0x17, 0x02 };
+	uint8_t id0[2] = { 0 }, id2[2] = { 0 };
+
+	mic_mclk = cmd_db_address("lnbclka2");
+	if (mic_mclk == 0 || !rpmh_vote("LN_BB_CLK2, the codec's MCLK (on)", mic_mclk + 4, 1)) {
+		mic_mclk = 0;
+		return false;
+	}
+	mic_reset_ctl = get(&mic_pins[1].page, "control", 0);
+	mic_reset_io = get(&mic_pins[1].page, "I/O", 4);
+	mic_reset_ours = true;
+	printf("adsp845: %u: about to pulse the codec's reset (gpio64): low 20 ms, then high (running), 20 ms\n", step);
+	put(&mic_pins[1].page, "I/O (low)", 4, 0);
+	put(&mic_pins[1].page, "control (an output)", 0, 1u << 9 | 1u << 6);
+	sleep_ms(20);
+	put(&mic_pins[1].page, "I/O (high: the codec runs)", 4, 2);
+	sleep_ms(100);
+	printf("adsp845: %u: the codec's reset released 100 ms ago (gpio64 reads %u; gpio70-72 functions %u %u %u)\n", step,
+	    get(&mic_pins[1].page, "I/O", 4) & 1, (get(&mic_pins[2].page, "control", 0) >> 2) & 0xf,
+	    (get(&mic_pins[3].page, "control", 0) >> 2) & 0xf, (get(&mic_pins[4].page, "control", 0) >> 2) & 0xf);
+	mic_la_ifd = mic_laddr(ea_ifd, "the codec's interface device");
+	mic_la_codec = mic_laddr(ea_codec, "the codec");
+	if (mic_la_codec == 0 || mic_la_ifd == 0) {
+		printf("adsp845: %u: THE CODEC IS NOT ON THE BUS\n", step);
+		return false;
+	}
+	mic_page = 0xff;
+	if (mic_codec_read(0x0021, &id0[0]) && mic_codec_read(0x0022, &id0[1]) && mic_codec_read(0x0023, &id2[0]) &&
+	    mic_codec_read(0x0024, &id2[1])) {
+		printf("adsp845: %u: THE CODEC ANSWERS: chip id %02x %02x %02x %02x\n", step, id0[0], id0[1], id2[0], id2[1]);
+	} else {
+		printf("adsp845: %u: the codec's chip id could not be read\n", step);
+		return false;
+	}
+	/* the bring-up (Linux's mfd wcd934x_bring_up) */
+	return mic_codec_write(0x0009, 0x01, "CODEC_RPM_RST_CTL") && mic_codec_write(0x071b, 0x19, "SIDO_NEW_VOUT_A_STARTUP") &&
+	    mic_codec_write(0x071c, 0x15, "SIDO_NEW_VOUT_D_STARTUP") && (sleep_ms(2), true) &&
+	    mic_codec_write(0x0011, 0x05, "CODEC_RPM_PWR_CDC_DIG_HM_CTL") && mic_codec_write(0x0011, 0x07, "CODEC_RPM_PWR_CDC_DIG_HM_CTL") &&
+	    mic_codec_write(0x0009, 0x03, "CODEC_RPM_RST_CTL") && mic_codec_write(0x0009, 0x07, "CODEC_RPM_RST_CTL") &&
+	    mic_codec_write(0x0011, 0x03, "CODEC_RPM_PWR_CDC_DIG_HM_CTL");
+}
+
+static void
+mic_codec_down(void)
+{
+	if (mic_reset_ours) {
+		printf("adsp845: %u: the codec back in reset (gpio64 as found: control %#x, I/O %#x)\n", step, mic_reset_ctl, mic_reset_io);
+		put(&mic_pins[1].page, "I/O (low)", 4, 0);
+		put(&mic_pins[1].page, "control (given back)", 0, mic_reset_ctl);
+		mic_reset_ours = false;
+	}
+	if (mic_mclk != 0) {
+		rpmh_vote("LN_BB_CLK2, the codec's MCLK (off)", mic_mclk + 4, 0);
+		mic_mclk = 0;
+	}
+	mic_la_ifd = mic_la_codec = 0;
+}
+
+/* M4: as M3, then the codec's clock, reset, addresses, identity and bring-up; all off again */
+static bool
+step_mic_codec(void)
+{
+	bool ok;
+
+	announce("as step 23, then ASK RPMh for LN_BB_CLK2 (the codec's 9.6 MHz MCLK), WRITE gpio64 (the codec's reset: low, then high), "
+	    "ask the manager for the codec's logical addresses, READ its chip id and WRITE its bring-up (Linux's seven writes); all off and "
+	    "given back");
+	ok = mic_bus_up() && mic_codec_up();
+	mic_codec_down();
+	mic_bus_down();
+	printf("adsp845: %u: over: %s\n", step, ok ? "THE CODEC IS UP AND ANSWERS" : "the codec is not up");
+	return ok;
+}
+
+/* ---- M5..M7: the codec's capture path, the DSP's (AFE 0x4001, ADM, ASM reading), the SLIMbus channel, and what it hears ------ */
+#define MIC_AFE_PORT            0x4001u         /* AFE_PORT_ID_SLIMBUS_MULTI_CHAN_0_TX */
+#define MIC_ASM_PORT            (2 << 8 | 1)    /* session 2, stream 1 */
+#define MIC_CHANNEL             128u            /* the SLIMbus data channel (Linux's sdm845 machine: tx_ch 128..) */
+#define MIC_READ_TOKEN          0x40000000u
+#define MIC_PERIOD_FRAMES       960u            /* 20 ms, one channel of 16 bits */
+#define AFE_PARAM_ID_SLIMBUS_CONFIG     0x00010212u
+#define ASM_STREAM_CMD_OPEN_READ_V3     0x00010db4u
+#define ASM_STREAM_CMD_SET_ENCDEC_PARAM 0x00010c10u
+#define ASM_PARAM_ID_ENC_CFG_BLK_V2     0x00010da3u
+#define ASM_DATA_CMD_READ_V2            0x00010dacu
+#define ASM_DATA_EVENT_READ_DONE_V2     0x00010d9au
+
+static volatile uint32_t mic_returned, mic_reads, mic_read_errors;
+static volatile uint64_t mic_sum_squares, mic_frames_heard;
+static volatile uint32_t mic_peak, mic_nonzero;
+static volatile bool mic_for_darwin;    /* M8: the periods are mic_cap's and go into the ring of /dev/hakios-mic */
+static uint64_t mic_read_address;       /* the DSP's address of period 0 */
+static void mic_ring_put(const int16_t *samples, uint32_t count);
+static int16_t mic_first[8];
+static volatile bool mic_first_taken;
+/* one second of what is heard, kept to be said in the log (base64, "MICPCM" lines): tools turn it into a WAV on the Mac */
+#define MIC_KEEP_FRAMES         48000u
+static int16_t *mic_kept;
+static volatile uint32_t mic_kept_frames;
+static volatile bool mic_keeping;
+
+static bool
+mic_period_valid(uint32_t token, const uint32_t *p, uint32_t length)
+{
+	return (token & ~7u) == MIC_READ_TOKEN && length >= 24 && p[0] == 0 &&
+	    p[4] > 0 && p[4] <= MIC_PERIOD_FRAMES * 2 && !(p[4] & 1) &&
+	    !(p[5] & 1) && p[5] <= 4096 - p[4];
+}
+
+static bool
+mic_events(uint8_t service, __unused uint16_t port, uint32_t opcode, uint32_t token, const uint32_t *payload, uint32_t length)
+{
+	if (service != S_ASM || !(token & MIC_READ_TOKEN)) {
+		return false;
+	}
+	if (opcode == ASM_DATA_EVENT_READ_DONE_V2 || opcode == APR_BASIC_RSP_RESULT) {
+		unsigned period = token & 7;
+
+		if ((token & ~7u) != MIC_READ_TOKEN) return false;
+		if (opcode == APR_BASIC_RSP_RESULT || !mic_period_valid(token, payload, length)) {
+			os_atomic_inc(&mic_read_errors, relaxed);
+		} else {
+			uint32_t bytes = payload[4], peak = mic_peak;
+			bool darwin = mic_for_darwin;
+			vm_offset_t base = darwin ? mic_cap : s5_buffer;
+			const int16_t *samples = (const int16_t *)(base + 4096 * period + payload[5]);
+			uint64_t squares = 0;
+
+			for (vm_offset_t line = base + 4096 * period; line < base + 4096 * (period + 1); line += 64) {
+				__asm__ volatile ("dc ivac, %0" : : "r" (line));
+			}
+			__asm__ volatile ("dsb sy");
+			if (darwin) {
+				mic_ring_put(samples, bytes / 2);
+				os_atomic_inc(&mic_reads, relaxed);
+				os_atomic_or(&mic_returned, 1u << period, release);
+				return true;
+			}
+			if (!mic_first_taken && bytes >= 16) {
+				memcpy(mic_first, samples, 16);
+				mic_first_taken = true;
+			}
+			if (mic_keeping && mic_kept != NULL) {
+				uint32_t n = bytes / 2, room = MIC_KEEP_FRAMES - mic_kept_frames;
+
+				n = n < room ? n : room;
+				memcpy(mic_kept + mic_kept_frames, samples, n * 2);
+				mic_kept_frames += n;
+			}
+			for (uint32_t i = 0; i < bytes / 2; i++) {
+				int32_t v = samples[i];
+
+				mic_nonzero += v != 0;
+				squares += (uint64_t)((int64_t)v * v);
+				peak = (uint32_t)(v < 0 ? -v : v) > peak ? (uint32_t)(v < 0 ? -v : v) : peak;
+			}
+			mic_sum_squares += squares;
+			mic_frames_heard += bytes / 2;
+			mic_peak = peak;
+		}
+		os_atomic_inc(&mic_reads, relaxed);
+		os_atomic_or(&mic_returned, 1u << period, relaxed);
+		return true;
+	}
+	return false;
+}
+
+static bool
+mic_read(unsigned period, uint32_t handle)
+{
+	uint32_t read[5] = { (uint32_t)(mic_read_address + 4096 * period), (uint32_t)((mic_read_address + 4096 * period) >> 32), handle,
+		             MIC_PERIOD_FRAMES * 2, period };
+
+	return apr_exchange(S_ASM, MIC_ASM_PORT, MIC_READ_TOKEN | period, false, ASM_DATA_CMD_READ_V2, read, sizeof(read), 0, NULL);
+}
+
+static uint32_t
+isqrt64(uint64_t v)
+{
+	uint64_t r = 0, bit = 1ull << 62;
+
+	while (bit > v) {
+		bit >>= 2;
+	}
+	while (bit) {
+		if (v >= r + bit) {
+			v -= r + bit;
+			r = (r >> 1) + bit;
+		} else {
+			r >>= 1;
+		}
+		bit >>= 2;
+	}
+	return (uint32_t)r;
+}
+
+/* listen for ms: the periods given back are posted again; the RMS and peak of what came */
+static uint32_t
+mic_listen(const char *what, unsigned ms, uint32_t handle)
+{
+	uint64_t began = now_us();
+	uint32_t rms;
+
+	mic_sum_squares = 0;
+	mic_frames_heard = 0;
+	mic_peak = 0;
+	mic_nonzero = 0;
+	mic_first_taken = false;
+	while (now_us() - began < (uint64_t)ms * 1000) {
+		uint32_t back = mic_returned;
+
+		if (back != 0) {
+			os_atomic_andnot(&mic_returned, back, relaxed);
+			for (unsigned n = 0; n < 8; n++) {
+				if (back & 1u << n) {
+					mic_read(n, handle);
+				}
+			}
+		}
+		sleep_ms(2);
+	}
+	rms = mic_frames_heard ? isqrt64(mic_sum_squares / mic_frames_heard) : 0;
+	printf("adsp845: %u: HEARD (%s): %llu frames in %u ms (%u not zero), RMS %u, peak %u (of 32768); reads %u, errors %u; the first: "
+	    "%d %d %d %d %d %d %d %d\n", step, what, mic_frames_heard, ms, mic_nonzero, rms, mic_peak, mic_reads, mic_read_errors,
+	    mic_first[0], mic_first[1], mic_first[2], mic_first[3], mic_first[4], mic_first[5], mic_first[6], mic_first[7]);
+	return rms;
+}
+
+/* a codec register's bits: read, change under mask, write, read back */
+static bool
+mic_codec_update(uint16_t r, uint8_t mask, uint8_t value, const char *what)
+{
+	uint8_t old = 0;
+
+	if (!mic_codec_read(r, &old)) {
+		return false;
+	}
+	return mic_codec_write(r, (uint8_t)((old & ~mask) | (value & mask)), what);
+}
+
+/* a user message to the manager waiting for its GENERIC_ACK (the tid is the payload's last byte but the channels) */
+static bool
+mic_ngd_user(uint8_t mc, const uint8_t *payload, uint32_t n, uint8_t tid, const char *what)
+{
+	uint8_t q[MIC_MSG_LEN] = { (uint8_t)((n + 3) | 2 << 5), mc, 0xff }, r[16];
+
+	memcpy(q + 3, payload, n);
+	if (!mic_ngd_send(q, 3 + n, what)) {
+		return false;
+	}
+	if (mic_ngd_answer(tid, r, sizeof(r), 500) == 0) {
+		printf("adsp845: %u: SLIMbus %s: NO ACKNOWLEDGEMENT\n", step, what);
+		return false;
+	}
+	printf("adsp845: %u: SLIMbus %s: acknowledged (%02x %02x)\n", step, what, r[0], r[1]);
+	return true;
+}
+
+static void mic_ifd_show(const char *when);
+
+static bool
+mic_codec_capture_on(bool handset)
+{
+	uint8_t v = 0;
+
+	/* B: the codec's clock (9.6 MHz MCLK) and analog bias (Linux's wcd934x_enable_ana_bias_and_sysclk) */
+	if (!mic_codec_update(0x0003, 0x03, 0x01, "CODEC_RPM_CLK_MCLK_CFG: 9.6 MHz") ||
+	    !mic_codec_update(0x0601, 0x80, 0x80, "ANA_BIAS: on") || !mic_codec_update(0x0601, 0x40, 0x40, "ANA_BIAS: precharge")) {
+		return false;
+	}
+	sleep_ms(2);
+	if (!mic_codec_update(0x0601, 0x60, 0x00, "ANA_BIAS: precharge over") ||
+	    !mic_codec_update(0x0711, 0xb3, 0x91, "CLK_SYS_MCLK_PRG: external MCLK / 2, on") ||
+	    !mic_codec_update(0x0d42, 0x01, 0x01, "CDC_CLK_RST_CTRL_FS_CNT_CONTROL") ||
+	    !mic_codec_update(0x0d41, 0x01, 0x01, "CDC_CLK_RST_CTRL_MCLK_CONTROL") ||
+	    !mic_codec_update(0x0002, 0x03, 0x00, "CODEC_RPM_CLK_GATE: open")) {
+		return false;
+	}
+	sleep_ms(1);
+	if (!mic_codec_update(0x0603, 0x80, 0x80, "ANA_RCO: on")) {
+		return false;
+	}
+	sleep_ms(1);
+	(void)mic_codec_update(0x0025, 0x1e, 0x10, "EFUSE_CTL");
+	(void)mic_codec_update(0x0025, 0x01, 0x01, "EFUSE_CTL: sense");
+	sleep_ms(5);
+	(void)mic_codec_read(0x0039, &v);
+	printf("adsp845: %u: codec efuse status %#x (%s)\n", step, v, (v & 1) ? "sensed" : "NOT sensed");
+	/* OxygenOS 11: AMIC4 uses MIC BIAS1, 1800 mV = (1800 - 1000) / 50. */
+	uint16_t bias = handset ? 0x0622 : 0x0625;
+	if (!mic_codec_update(bias, 0x3f, 0x10, "mic bias: 1800 mV") ||
+	    !mic_codec_update(bias, 0xc0, 0x40, "mic bias: on")) return false;
+	sleep_ms(2);
+	if (!mic_codec_update(0x0727, 0x80, handset ? 0 : 0x80, "AMIC4/5 select") ||
+	    (handset && !mic_codec_update(0x0611, 0x1f, 12, "AMIC4 gain")) ||
+	    !mic_codec_update(0x0d1d, 0x07, 0x04, "ADC_MUX0_CFG0: ADC4") || !mic_codec_update(0x0d1e, 0x03, 0x01, "ADC_MUX0_CFG1: AMIC") ||
+	    !mic_codec_update(0x0a32, 0x80, 0x00, "TX0_TX_PATH_CFG0: analog") ||
+	    !mic_codec_update(0x0d3a, 0x03, 0x02, "CDC_IF_ROUTER_TX_MUX_CFG0: TX0 <- DEC0") ||
+	    !mic_codec_update(0x0611, 0x20, 0x20, "ANA_AMIC4: tx hold (Linux's ADC PRE_PMU)") ||
+	    !mic_codec_update(0x0611, 0x80, 0x80, "ANA_AMIC4: ADC4 on") ||
+	    !mic_codec_update(0x0a31, 0x2f, 0x24, "TX0_TX_PATH_CTL: DEC0 clock, 48 kHz") ||
+	    !mic_codec_update(0x0a32, 0x60, 0x40, "TX0_TX_PATH_CFG0: high-pass 150 Hz") ||
+	    !mic_codec_update(0x0a39, 0x02, 0x02, "TX0_TX_PATH_SEC2: cut-off change request")) {
+		return false;
+	}
+	sleep_ms(1);
+	if (!mic_codec_update(0x0a39, 0x02, 0x00, "TX0_TX_PATH_SEC2: request over") ||
+	    !mic_codec_update(0x0a31, 0x10, 0x00, "TX0_TX_PATH_CTL: not muted")) {
+		return false;
+	}
+	(void)mic_codec_read(0x0a34, &v);
+	(void)mic_codec_write(0x0a34, v, "TX0_TX_VOL_CTL (again, to take)");
+	/* E: the interface device's TX port 0: channel mask 1, 12 bytes of watermark, on */
+	/*
+	 * (the interface device's registers are paged as well -- page r / 0x400 in element 0x800, then element 0x800 + r % 0x400, Linux's
+	 * wcd934x_ifc_ranges: r118 wrote 0x100 and 0x50 themselves and read zeros back, the port never set, the channel all zeros)
+	 */
+	if (!mic_ve_write(mic_la_ifd, 0x800, 0) || !mic_ve_write(mic_la_ifd, 0x800 + 0x100, 0x01) ||
+	    !mic_ve_write(mic_la_ifd, 0x800 + 0x101, 0x00) || !mic_ve_write(mic_la_ifd, 0x800 + 0x050, 0x05) ||
+	    !mic_ve_write(mic_la_ifd, 0x800 + 0x032, 0x01)) {
+		return false;
+	}
+	mic_ifd_show("set");
+	return true;
+}
+
+/* the interface device's TX port 0: its configuration and its interrupt status (overflow b0, underflow b1, closed b2) */
+static void
+mic_ifd_show(const char *when)
+{
+	uint8_t v[6] = { 0 };
+
+	(void)mic_ve_read(mic_la_ifd, 0x800 + 0x100, &v[0], 1);
+	(void)mic_ve_read(mic_la_ifd, 0x800 + 0x050, &v[1], 1);
+	(void)mic_ve_read(mic_la_ifd, 0x800 + 0x032, &v[2], 1);
+	(void)mic_ve_read(mic_la_ifd, 0x800 + 0x036, &v[3], 1);
+	(void)mic_ve_read(mic_la_ifd, 0x800 + 0x070, &v[4], 1);
+	(void)mic_ve_read(mic_la_ifd, 0x800 + 0x080, &v[5], 1);
+	printf("adsp845: %u: the interface's TX port 0 (%s): channel mask %#x, configuration %#x, interrupts on %#x, status %#x, source %#x, "
+	    "port status %#x\n", step, when, v[0], v[1], v[2], v[3], v[4], v[5]);
+}
+
+static void
+mic_codec_capture_off(void)
+{
+	(void)mic_codec_update(0x0611, 0x80, 0x00, "ANA_AMIC4: ADC4 off");
+	(void)mic_codec_update(0x0625, 0xc0, 0x00, "ANA_MICB3: off");
+	(void)mic_codec_update(0x0622, 0xc0, 0x00, "ANA_MICB1: off");
+}
+
+static bool
+step_mic_capture(void)
+{
+	struct afe_param_slim {
+		uint32_t minor;
+		uint16_t device, bits, format, channels;
+		uint8_t map[8];
+		uint32_t rate;
+	} __attribute__((packed)) slim = { 1, 0, 16, 0, 1, { MIC_CHANNEL }, 48000 };
+	uint8_t packet[16 + sizeof(struct afe_param) + sizeof(slim)];
+	struct afe_param *param = (struct afe_param *)(packet + 16);
+	uint16_t port[2] = { MIC_AFE_PORT, 0 };
+	struct {
+		uint16_t pool, regions;
+		uint32_t property, low, high, size;
+	} __attribute__((packed)) map = { 3, 1, 0, 0, 0, 8 * 4096 };
+	struct {
+		uint32_t mode, endpoint, topology, format;
+		uint16_t bits, reserved;
+	} __attribute__((packed)) reading = { 0, 0, ASM_TOPOLOGY_NONE, ASM_MEDIA_FMT_MULTI_CHANNEL_PCM_V2, 16, 0 };
+	struct {
+		uint32_t param, size, frames_per_buffer, block_size;
+		uint16_t channels, bits;
+		uint32_t rate;
+		uint16_t is_signed, reserved;
+		uint8_t map[8];
+	} __attribute__((packed)) encoder = { ASM_PARAM_ID_ENC_CFG_BLK_V2, 28, 0, 20, 1, 16, 48000, 1, 0, { 3 } };
+	struct {
+		uint16_t flags, mode, endpoint1, endpoint2;
+		uint32_t topology;
+		uint16_t channels, bits;
+		uint32_t rate;
+		uint8_t map[8];
+	} __attribute__((packed)) open = { 0, 2, MIC_AFE_PORT, 0xffff, ADM_TOPOLOGY_NONE, 1, 16, 48000, { 3 } };
+	struct {
+		uint32_t matrix, sessions;
+		uint16_t session, copps;
+		uint16_t copp[2];
+	} __attribute__((packed)) route = { 1, 1, 2, 1, { 0, 0 } };
+	struct apr_reply reply;
+	uint32_t handle = 0, copp = 0, rms_on = 0, rms_off = 0, rms_amic4 = 0;
+	bool ok = false, smmu = false, mapped = false, started = false, stream_open = false, copp_open = false, channel = false;
+
+	announce("as step 24, then WRITE the codec's capture path (its clock and bias, MIC BIAS3 2.7 V, AMIC5 -> ADC4 -> DEC0 -> TX0, the "
+	    "interface's TX port 0), ASK the DSP for AFE port 0x4001 (SLIMbus, channel 128, 16 bits, 48 kHz), a recording device path, a "
+	    "stream read into our memory (SMMU 0x1821), and the manager for channel 128 (connect, define and activate); LISTEN: AMIC5 with "
+	    "its bias, without it, then AMIC4 (MIC BIAS1); all off and given back. Nothing is played");
+	if (s5_buffer == 0 && kmem_alloc(kernel_map, &s5_buffer, S5_BYTES, KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+		s5_buffer = 0;
+		return false;
+	}
+	if (!mic_bus_up() || !mic_codec_up() || !mic_codec_capture_on(false)) {
+		goto out;
+	}
+	lck_mtx_lock(&hakios_smmu_lock);
+	smmu = s5_space_on();
+	lck_mtx_unlock(&hakios_smmu_lock);
+	if (!smmu) {
+		goto out;
+	}
+	s5_address = s5_space.passed ? (kvtophys(s5_buffer) | AUDIO_STREAM_BITS_6T) : (AUDIO_ADDRESSES_6T | AUDIO_STREAM_BITS_6T);
+	mic_read_address = s5_address;
+	bzero(packet, sizeof(packet));
+	*(uint16_t *)packet = MIC_AFE_PORT;
+	*(uint16_t *)(packet + 2) = (uint16_t)(sizeof(*param) + sizeof(slim));
+	param->module = AFE_MODULE_AUDIO_DEV_INTERFACE;
+	param->param = AFE_PARAM_ID_SLIMBUS_CONFIG;
+	param->size = sizeof(slim);
+	memcpy(packet + 16 + sizeof(*param), &slim, sizeof(slim));
+	if (!afe_command("the port 0x4001: SLIMbus, channel 128, 16 bits, 1 channel, 48 kHz", AFE_PORT_CMD_SET_PARAM_V2, packet,
+	    sizeof(packet))) {
+		goto out;
+	}
+	started = afe_command("the port 0x4001, started", AFE_PORT_CMD_DEVICE_START, port, sizeof(port));
+	if (!started) {
+		goto out;
+	}
+	{
+		uint8_t tid = mic_tid++, connect[4] = { mic_la_codec, 0, MIC_CHANNEL, tid };
+
+		if (!mic_ngd_user(0x2c, connect, sizeof(connect), tid, "CONNECT_SRC (the codec's port 0 to channel 128)")) {
+			goto out;
+		}
+	}
+	{
+		uint8_t tid = mic_tid++, define[6] = { mic_la_codec, 0x24, 0x20, 0x83, tid, MIC_CHANNEL };
+
+		if (!mic_ngd_user(0x21, define, sizeof(define), tid, "DEF_ACT_CHAN (128: 16 bits, ISO, 48 kHz)")) {
+			goto out;
+		}
+	}
+	{
+		uint8_t tid = mic_tid++, now[2] = { tid, mic_la_codec };
+
+		if (!mic_ngd_user(0x24, now, sizeof(now), tid, "RECONFIG_NOW")) {
+			goto out;
+		}
+	}
+	channel = true;
+	map.low = (uint32_t)s5_address;
+	map.high = (uint32_t)(s5_address >> 32);
+	if (!s5_command("our periods for the microphone, mapped for the DSP", S_ASM, 0, ASM_CMD_SHARED_MEM_MAP_REGIONS, &map, sizeof(map),
+	    ASM_CMDRSP_SHARED_MEM_MAP_REGIONS, &reply)) {
+		goto out;
+	}
+	mapped = true;
+	handle = reply.words[0];
+	if (!s5_command("a stream opened for reading (session 2): 16-bit linear PCM, no processing", S_ASM, MIC_ASM_PORT,
+	    ASM_STREAM_CMD_OPEN_READ_V3, &reading, sizeof(reading), 0, NULL)) {
+		goto out;
+	}
+	stream_open = true;
+	if (!s5_command("the stream's format: 1 channel of 16 bits at 48 kHz", S_ASM, MIC_ASM_PORT, ASM_STREAM_CMD_SET_ENCDEC_PARAM, &encoder,
+	    sizeof(encoder), 0, NULL)) {
+		goto out;
+	}
+	if (!s5_command("a recording device path from port 0x4001", S_ADM, MIC_AFE_PORT, ADM_CMD_DEVICE_OPEN_V5, &open, sizeof(open),
+	    ADM_CMDRSP_DEVICE_OPEN_V5, &reply) || reply.words[0] != 0) {
+		goto out;
+	}
+	copp_open = true;
+	copp = reply.words[1] & 0xffff;
+	route.copp[0] = (uint16_t)copp;
+	if (!s5_command("the device path routed to session 2", S_ADM, 0, ADM_CMD_MATRIX_MAP_ROUTINGS_V5, &route, sizeof(route), 0, NULL)) {
+		goto out;
+	}
+	{
+		uint32_t run[3] = { 0, 0, 0 };
+
+		/* (r116: every command done, but without the session run no buffer was ever filled) */
+		if (!s5_command("the session (2), run", S_ASM, MIC_ASM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, NULL)) {
+			goto out;
+		}
+	}
+	hakios_adsp_apr_events(mic_events);
+	mic_returned = 0;
+	mic_reads = mic_read_errors = 0;
+	for (unsigned n = 0; n < 8; n++) {
+		mic_read(n, handle);
+	}
+	/*
+	 * (r119: AMIC5 RMS 2 with its bias and without; AMIC4 with MIC BIAS1 and 3 RMS 8, peak 202 -- OnePlus's Android takes the
+	 * handset microphone from AMIC4 too, mixer_paths_tavil.xml "handset-mic" = amic4). Which bias makes the difference, and its gain.
+	 */
+	(void)mic_listen("AMIC5, MIC BIAS3 on (the reference)", 1000, handle);
+	(void)mic_codec_update(0x0622, 0x3f, 0x10, "ANA_MICB1: 1800 mV");
+	(void)mic_codec_update(0x0622, 0xc0, 0x40, "ANA_MICB1: on");
+	(void)mic_codec_update(0x0727, 0x80, 0x00, "TX_NEW_AMIC_4_5_SEL: AMIC4");
+	sleep_ms(50);
+	rms_on = mic_listen("AMIC4, MIC BIAS1 and 3 on, gain 0", 2000, handle);
+	(void)mic_codec_update(0x0622, 0xc0, 0x00, "ANA_MICB1: off");
+	sleep_ms(50);
+	rms_off = mic_listen("AMIC4, MIC BIAS1 off, 3 on, gain 0", 2000, handle);
+	(void)mic_codec_update(0x0622, 0xc0, 0x40, "ANA_MICB1: on");
+	(void)mic_codec_update(0x0625, 0xc0, 0x00, "ANA_MICB3: off");
+	sleep_ms(50);
+	(void)mic_listen("AMIC4, MIC BIAS1 on, 3 off, gain 0", 2000, handle);
+	(void)mic_codec_update(0x0625, 0xc0, 0x40, "ANA_MICB3: on");
+	(void)mic_codec_update(0x0611, 0x1f, 12, "ANA_AMIC4: gain 12 (Android's ADC4 Volume)");
+	sleep_ms(50);
+	if (mic_kept == NULL) {
+		mic_kept = kalloc_data(MIC_KEEP_FRAMES * 2, Z_WAITOK | Z_ZERO);
+	}
+	mic_kept_frames = 0;
+	(void)mic_listen("AMIC4, MIC BIAS1 and 3 on, gain 12: settling", 1000, handle);
+	mic_keeping = true;
+	rms_amic4 = mic_listen("AMIC4, MIC BIAS1 and 3 on, gain 12", 3000, handle);
+	mic_keeping = false;
+	(void)mic_codec_update(0x0622, 0xc0, 0x00, "ANA_MICB1: off");
+	(void)mic_codec_update(0x0625, 0xc0, 0x00, "ANA_MICB3: off");
+	sleep_ms(50);
+	{
+		uint32_t rms_none = mic_listen("AMIC4, no bias, gain 12", 2000, handle);
+
+		printf("adsp845: %u: THE MICROPHONE (AMIC4): gain 0 RMS %u with MIC BIAS1, %u without; gain 12 RMS %u with the biases, %u "
+		    "without: %s\n", step, rms_on, rms_off, rms_amic4, rms_none,
+		    rms_amic4 > 3 * rms_none + 4 ? "IT HEARS (much more with its bias than without)" : "no clear difference");
+	}
+	if (mic_kept != NULL && mic_kept_frames > 0) {
+		static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+		const uint8_t *bytes = (const uint8_t *)mic_kept;
+		uint32_t total = mic_kept_frames * 2, line = 0;
+
+		printf("MICPCM begin %u frames, 48000 Hz, 1 channel, 16 bits\n", mic_kept_frames);
+		for (uint32_t at = 0; at < total; at += 72, line++) {
+			char text[100];
+			uint32_t o = 0, end = at + 72 < total ? at + 72 : total;
+
+			for (uint32_t i = at; i < end; i += 3) {
+				uint32_t w = (uint32_t)bytes[i] << 16 | (i + 1 < end ? (uint32_t)bytes[i + 1] << 8 : 0) | (i + 2 < end ? bytes[i + 2] : 0);
+
+				text[o++] = b64[w >> 18 & 63];
+				text[o++] = b64[w >> 12 & 63];
+				text[o++] = i + 1 < end ? b64[w >> 6 & 63] : '=';
+				text[o++] = i + 2 < end ? b64[w & 63] : '=';
+			}
+			text[o] = 0;
+			printf("MICPCM %u %s\n", line, text);
+		}
+		printf("MICPCM end %u lines\n", line);
+	}
+	hakios_adsp_apr_events(NULL);
+	ok = mic_reads > 0;
+out:
+	hakios_adsp_apr_events(NULL);
+	if (stream_open) {
+		s5_command("the stream, closed", S_ASM, MIC_ASM_PORT, ASM_STREAM_CMD_CLOSE, NULL, 0, 0, NULL);
+	}
+	if (copp_open) {
+		s5_command("the device path, closed", S_ADM, (uint16_t)copp, ADM_CMD_DEVICE_CLOSE_V5, NULL, 0, 0, NULL);
+	}
+	if (mapped) {
+		s5_command("our periods, unmapped", S_ASM, 0, ASM_CMD_SHARED_MEM_UNMAP_REGIONS, &handle, sizeof(handle), 0, NULL);
+	}
+	if (channel) {
+		uint8_t tid = mic_tid++, disconnect[3] = { mic_la_codec, 0, tid };
+
+		(void)mic_ngd_user(0x2e, disconnect, sizeof(disconnect), tid, "DISCONNECT_PORT");
+	}
+	if (started) {
+		afe_command("the port 0x4001, stopped", AFE_PORT_CMD_DEVICE_STOP, port, sizeof(port));
+	}
+	if (mic_la_codec != 0) {
+		mic_codec_capture_off();
+	}
+	lck_mtx_lock(&hakios_smmu_lock);
+	if (smmu) {
+		s5_space_off();
+	}
+	lck_mtx_unlock(&hakios_smmu_lock);
+	mic_codec_down();
+	mic_bus_down();
+	printf("adsp845: %u: over: %s\n", step, ok ? "samples came from the microphone" : "no samples");
+	return ok;
+}
+
+/* ---- M8: the microphone for Darwin, /dev/hakios-mic (as the reference phone's hakios.mic.c has it) --------------------------- */
+/*
+ * What the microphone hears goes into a ring, and /dev/hakios-mic gives it to Darwin's audio server (HakiosAudio.driver's input
+ * "Codec", userland/src/audio_plugin.c): 16-bit samples, one channel, 48 kHz. The path is up only while the device is open (the
+ * audio server opens it when its input starts and closes it when it stops): the bus, the codec (AMIC4, MIC BIAS1 2.7 V, gain 12:
+ * r120/r121, the fan heard), AFE 0x4001, channel 128, ADM, ASM session 2 into mic_cap. A read never waits. adsp8_mic=0: none of it.
+ */
+#define MIC_RING_FRAMES         16384u          /* 341 ms; a power of two */
+#define MIC_RING_KEEP           1920u           /* 40 ms: how far behind the DSP a reader is kept */
+#define MIC_RING_MOST           4800u           /* 100 ms: more than this waiting, and the oldest is skipped */
+static int16_t *mic_ring;
+static volatile uint64_t mic_ring_written;
+static uint64_t mic_ring_read, mic_ring_skipped, mic_ring_dry;
+static bool mic_ring_primed;
+static volatile uint32_t mic_darwin_wants;
+
+static void
+mic_ring_put(const int16_t *samples, uint32_t count)
+{
+	uint64_t at = mic_ring_written;
+
+	if (mic_ring == NULL) {
+		return;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		mic_ring[(at + i) % MIC_RING_FRAMES] = samples[i];
+	}
+	__atomic_store_n(&mic_ring_written, at + count, __ATOMIC_RELEASE);
+}
+
+static int
+mic_dev_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
+{
+	uint64_t written = __atomic_load_n(&mic_ring_written, __ATOMIC_ACQUIRE), avail, want;
+	int error = 0;
+
+	if (!mic_darwin_wants || !mic_for_darwin || mic_ring == NULL || uio_resid(uio) < 2) {
+		return 0;
+	}
+	want = (uint64_t)uio_resid(uio) / 2;
+	avail = written - mic_ring_read;
+	if (avail > MIC_RING_MOST) {
+		mic_ring_skipped += avail - MIC_RING_KEEP;
+		mic_ring_read = written - MIC_RING_KEEP;
+		avail = MIC_RING_KEEP;
+	}
+	if (!mic_ring_primed) {
+		if (avail < MIC_RING_KEEP) {
+			return 0;
+		}
+		mic_ring_primed = true;
+	}
+	if (avail < want) {
+		mic_ring_dry++;
+		mic_ring_primed = false;
+	}
+	while (want > 0 && avail > 0 && error == 0) {
+		uint64_t at = mic_ring_read % MIC_RING_FRAMES, n = want < avail ? want : avail;
+
+		n = n < MIC_RING_FRAMES - at ? n : MIC_RING_FRAMES - at;
+		error = uiomove((caddr_t)&mic_ring[at], (int)(n * 2), uio);
+		mic_ring_read += n;
+		want -= n;
+		avail -= n;
+	}
+	return error;
+}
+
+static int
+mic_dev_open(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
+{
+	if (mic_darwin_stopping || !mic_darwin_running) return ENXIO;
+	if (!os_atomic_cmpxchg(&mic_darwin_wants, 0, 1, acq_rel)) return EBUSY;
+	mic_ring_primed = false;
+	mic_ring_read = __atomic_load_n(&mic_ring_written, __ATOMIC_ACQUIRE);
+	return 0;
+}
+
+static int
+mic_dev_close(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
+{
+	mic_darwin_wants = 0;
+	return 0;
+}
+
+static const struct cdevsw mic_cdevsw = {
+	.d_open = mic_dev_open, .d_close = mic_dev_close, .d_read = mic_dev_read, .d_write = eno_rdwrt,
+	.d_ioctl = eno_ioctl, .d_stop = eno_stop, .d_reset = eno_reset, .d_select = eno_select,
+	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_type = 0
+};
+
+static struct {
+	bool smmu_ours, started, channel, mapped, stream_open, copp_open;
+	uint32_t handle, copp;
+} md;
+
+static bool
+mic_darwin_up(void)
+{
+	struct {
+		uint32_t minor;
+		uint16_t device, bits, format, channels;
+		uint8_t map[8];
+		uint32_t rate;
+	} __attribute__((packed)) slim = { 1, 0, 16, 0, 1, { MIC_CHANNEL }, 48000 };
+	uint8_t packet[16 + sizeof(struct afe_param) + sizeof(slim)];
+	struct afe_param *param = (struct afe_param *)(packet + 16);
+	uint16_t port[2] = { MIC_AFE_PORT, 0 };
+	struct {
+		uint16_t pool, regions;
+		uint32_t property, low, high, size;
+	} __attribute__((packed)) map = { 3, 1, 0, 0, 0, 8 * 4096 };
+	struct {
+		uint32_t mode, endpoint, topology, format;
+		uint16_t bits, reserved;
+	} __attribute__((packed)) reading = { 0, 0, ASM_TOPOLOGY_NONE, ASM_MEDIA_FMT_MULTI_CHANNEL_PCM_V2, 16, 0 };
+	struct {
+		uint32_t param, size, frames_per_buffer, block_size;
+		uint16_t channels, bits;
+		uint32_t rate;
+		uint16_t is_signed, reserved;
+		uint8_t map[8];
+	} __attribute__((packed)) encoder = { ASM_PARAM_ID_ENC_CFG_BLK_V2, 28, 0, 20, 1, 16, 48000, 1, 0, { 3 } };
+	struct {
+		uint16_t flags, mode, endpoint1, endpoint2;
+		uint32_t topology;
+		uint16_t channels, bits;
+		uint32_t rate;
+		uint8_t map[8];
+	} __attribute__((packed)) open = { 0, 2, MIC_AFE_PORT, 0xffff, ADM_TOPOLOGY_NONE, 1, 16, 48000, { 3 } };
+	struct {
+		uint32_t matrix, sessions;
+		uint16_t session, copps;
+		uint16_t copp[2];
+	} __attribute__((packed)) route = { 1, 1, 2, 1, { 0, 0 } };
+	uint32_t run[3] = { 0, 0, 0 };
+	struct apr_reply reply;
+
+	bzero(&md, sizeof(md));
+	if (!mic_bus_up() || !mic_codec_up() || !mic_codec_capture_on(true)) {
+		return false;
+	}
+	if (!s5_space.on) {
+		if (s5_buffer == 0 &&
+		    kmem_alloc(kernel_map, &s5_buffer, S5_BYTES, KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+			s5_buffer = 0;
+			return false;
+		}
+		lck_mtx_lock(&hakios_smmu_lock);
+		md.smmu_ours = s5_space_on();
+		lck_mtx_unlock(&hakios_smmu_lock);
+		if (!md.smmu_ours) {
+			return false;
+		}
+	}
+	if (mic_cap == 0 || s5_space.passed) {
+		printf("adsp845: %u: the microphone's periods are not in the SMMU's tables\n", step);
+		return false;
+	}
+	mic_read_address = (AUDIO_ADDRESSES_6T + S5_BYTES) | AUDIO_STREAM_BITS_6T;
+	bzero(packet, sizeof(packet));
+	*(uint16_t *)packet = MIC_AFE_PORT;
+	*(uint16_t *)(packet + 2) = (uint16_t)(sizeof(*param) + sizeof(slim));
+	param->module = AFE_MODULE_AUDIO_DEV_INTERFACE;
+	param->param = AFE_PARAM_ID_SLIMBUS_CONFIG;
+	param->size = sizeof(slim);
+	memcpy(packet + 16 + sizeof(*param), &slim, sizeof(slim));
+	if (!afe_command("the port 0x4001: SLIMbus, channel 128, 16 bits, 1 channel, 48 kHz", AFE_PORT_CMD_SET_PARAM_V2, packet,
+	    sizeof(packet))) {
+		return false;
+	}
+	md.started = afe_command("the port 0x4001, started", AFE_PORT_CMD_DEVICE_START, port, sizeof(port));
+	if (!md.started) {
+		return false;
+	}
+	{
+		uint8_t tid = mic_tid++, connect[4] = { mic_la_codec, 0, MIC_CHANNEL, tid };
+		uint8_t tid2 = (uint8_t)(tid + 1), define[6] = { mic_la_codec, 0x24, 0x20, 0x83, tid2, MIC_CHANNEL };
+		uint8_t tid3 = (uint8_t)(tid + 2), now[2] = { tid3, mic_la_codec };
+
+		mic_tid += 2;
+		if (!mic_ngd_user(0x2c, connect, sizeof(connect), tid, "CONNECT_SRC (the codec's port 0 to channel 128)") ||
+		    !mic_ngd_user(0x21, define, sizeof(define), tid2, "DEF_ACT_CHAN (128: 16 bits, ISO, 48 kHz)") ||
+		    !mic_ngd_user(0x24, now, sizeof(now), tid3, "RECONFIG_NOW")) {
+			return false;
+		}
+	}
+	md.channel = true;
+	map.low = (uint32_t)mic_read_address;
+	map.high = (uint32_t)(mic_read_address >> 32);
+	if (!s5_command("the microphone's periods, mapped for the DSP", S_ASM, 0, ASM_CMD_SHARED_MEM_MAP_REGIONS, &map, sizeof(map),
+	    ASM_CMDRSP_SHARED_MEM_MAP_REGIONS, &reply)) {
+		return false;
+	}
+	md.mapped = true;
+	md.handle = reply.words[0];
+	if (!s5_command("a stream opened for reading (session 2)", S_ASM, MIC_ASM_PORT, ASM_STREAM_CMD_OPEN_READ_V3, &reading,
+	    sizeof(reading), 0, NULL)) {
+		return false;
+	}
+	md.stream_open = true;
+	if (!s5_command("the stream's format: 1 channel of 16 bits at 48 kHz", S_ASM, MIC_ASM_PORT, ASM_STREAM_CMD_SET_ENCDEC_PARAM, &encoder,
+	    sizeof(encoder), 0, NULL) ||
+	    !s5_command("a recording device path from port 0x4001", S_ADM, MIC_AFE_PORT, ADM_CMD_DEVICE_OPEN_V5, &open, sizeof(open),
+	    ADM_CMDRSP_DEVICE_OPEN_V5, &reply) || reply.words[0] != 0) {
+		return false;
+	}
+	md.copp_open = true;
+	md.copp = reply.words[1] & 0xffff;
+	route.copp[0] = (uint16_t)md.copp;
+	if (!s5_command("the device path routed to session 2", S_ADM, 0, ADM_CMD_MATRIX_MAP_ROUTINGS_V5, &route, sizeof(route), 0, NULL) ||
+	    !s5_command("the session (2), run", S_ASM, MIC_ASM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, NULL)) {
+		return false;
+	}
+	mic_returned = 0;
+	mic_reads = mic_read_errors = 0;
+	mic_for_darwin = true;
+	hakios_adsp_apr_events_second(mic_events);
+	for (unsigned n = 0; n < 8; n++) {
+		if (!mic_read(n, md.handle)) return false;
+	}
+	return true;
+}
+
+static void
+mic_darwin_down(void)
+{
+	hakios_adsp_apr_events_second(NULL);
+	mic_for_darwin = false;
+	if (md.stream_open) {
+		s5_command("the stream, closed", S_ASM, MIC_ASM_PORT, ASM_STREAM_CMD_CLOSE, NULL, 0, 0, NULL);
+	}
+	if (md.copp_open) {
+		s5_command("the device path, closed", S_ADM, (uint16_t)md.copp, ADM_CMD_DEVICE_CLOSE_V5, NULL, 0, 0, NULL);
+	}
+	if (md.mapped) {
+		s5_command("the microphone's periods, unmapped", S_ASM, 0, ASM_CMD_SHARED_MEM_UNMAP_REGIONS, &md.handle, sizeof(md.handle), 0,
+		    NULL);
+	}
+	if (md.channel) {
+		uint8_t tid = mic_tid++, disconnect[3] = { mic_la_codec, 0, tid };
+
+		(void)mic_ngd_user(0x2e, disconnect, sizeof(disconnect), tid, "DISCONNECT_PORT");
+	}
+	if (md.started) {
+		uint16_t port[2] = { MIC_AFE_PORT, 0 };
+
+		afe_command("the port 0x4001, stopped", AFE_PORT_CMD_DEVICE_STOP, port, sizeof(port));
+	}
+	if (mic_la_codec != 0) {
+		mic_codec_capture_off();
+	}
+	if (md.smmu_ours) {
+		lck_mtx_lock(&hakios_smmu_lock);
+		s5_space_off();
+		lck_mtx_unlock(&hakios_smmu_lock);
+	}
+	mic_codec_down();
+	mic_bus_down();
+	bzero(&md, sizeof(md));
+}
+
+static void
+mic_darwin_thread(__unused void *parameter, __unused wait_result_t result)
+{
+	int major = cdevsw_add(-1, &mic_cdevsw);
+	unsigned recordings = 0, failures = 0;
+
+	mic_ring = kalloc_data(MIC_RING_FRAMES * sizeof(int16_t), Z_WAITOK | Z_ZERO);
+	if (mic_ring == NULL || major < 0 ||
+	    devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, 501, 0640, "hakios-mic") == NULL) {
+		tell("adsp845: /dev/hakios-mic cannot be made: the microphone is not Darwin's\n");
+		mic_darwin_running = false;
+		thread_terminate(current_thread());
+		return;
+	}
+	tell("adsp845: THE MICROPHONE IS DARWIN'S (/dev/hakios-mic) from here on: it listens only while Darwin records (AMIC4, gain 12)\n");
+	while (!mic_darwin_stopping) {
+		uint64_t began, last_done;
+		uint32_t seen;
+		bool up, broken = false;
+
+		if (!mic_darwin_wants || failures >= 3) {
+			sleep_ms(20);
+			continue;
+		}
+		recordings++;
+		mic_ring_primed = false;
+		mic_ring_skipped = mic_ring_dry = 0;
+		mic_ring_read = __atomic_load_n(&mic_ring_written, __ATOMIC_ACQUIRE);
+		began = now_us();
+		tell("adsp845: mic: Darwin records (%u): the path up\n", recordings);
+		up = mic_darwin_up();
+		tell("adsp845: mic: the path %s after %llu ms\n", up ? "IS UP" : "DID NOT COME UP", (now_us() - began) / 1000);
+		last_done = now_us();
+		seen = mic_reads;
+		mic_sum_squares = 0;
+		mic_frames_heard = 0;
+		mic_peak = 0;
+		while (up && mic_darwin_wants && !mic_darwin_stopping) {
+			uint32_t back = mic_returned;
+			uint64_t now = now_us();
+
+			if (back != 0) {
+				os_atomic_andnot(&mic_returned, back, relaxed);
+				for (unsigned n = 0; n < 8; n++) {
+					if (back & 1u << n) {
+						if (!mic_read(n, md.handle)) broken = true;
+					}
+				}
+			}
+			if (mic_reads != seen) {
+				seen = mic_reads;
+				last_done = now;
+			} else if (now - last_done > 1000000ull) {
+				tell("adsp845: mic: THE DSP HAS GIVEN NO PERIOD BACK FOR 1 s: the recording breaks off\n");
+				broken = true;
+				break;
+			}
+			if (broken || mic_read_errors) { broken = true; break; }
+			sleep_ms(2);
+		}
+		mic_darwin_down();
+		tell("adsp845: mic: Darwin's recording %u %s after %llu s; %llu frames skipped as too late, %llu reads found too little\n", recordings,
+		    !up || broken ? "BROKE OFF" : "ended", (now_us() - began) / 1000000, mic_ring_skipped, mic_ring_dry);
+		if (!up || broken) {
+			failures++;
+			if (failures >= 3) {
+				tell("adsp845: mic: three recordings broke off: the microphone is not brought up again in this run\n");
+			}
+			while (mic_darwin_wants && !mic_darwin_stopping) {
+				sleep_ms(20);        /* (not again while the device stays open after a failure) */
+			}
+		}
+	}
+	mic_darwin_running = false;
+	thread_terminate(current_thread());
+}
+
+static void
+mic_darwin_start(void)
+{
+	uint32_t on = 1;
+	thread_t thread;
+
+	PE_parse_boot_argn("adsp8_mic", &on, sizeof(on));
+	if (!on) {
+		return;
+	}
+	mic_darwin_stopping = false;
+	mic_darwin_running = true;
+	if (kernel_thread_start(mic_darwin_thread, NULL, &thread) != KERN_SUCCESS) {
+		mic_darwin_running = false;
+		return;
+	}
+	thread_deallocate(thread);
+}
+
+
+/* ---- the steps, and their end ------------------------------------------- */
 
 /* ---- the steps, and their end
  * ----------------------------------------------------------------------- */
@@ -5309,7 +7060,9 @@ static bool (*const steps[STEPS])(void) = {
     step_survey,   step_firmware, step_mailbox,   step_header, step_image,
     step_our_item, step_start,    step_queues,    step_link,   step_qrtr,
     step_apr,      step_codec,    step_amplifier, step_afe,    step_stream,
-    step_speaker,  step_darwin,
+    step_speaker,  step_darwin,   step_none,      step_none,   step_none,
+    step_mic_survey, step_mic_qmi, step_mic_bus,  step_mic_codec,
+    step_mic_capture,
 };
 
 static bool
@@ -5337,6 +7090,16 @@ static void steps_over(uint32_t done) {
  * to start again. */
 void hakios_adsp_stop(void) {
   s8_stopping = true;
+  if (mic_darwin_running) {
+    unsigned ms = 0;
+
+    mic_darwin_stopping = true;
+    for (; ms < 8000 && mic_darwin_running; ms += 10) {
+      sleep_ms(10);
+    }
+    tell("adsp845: the microphone's service %s after %u ms\n",
+         mic_darwin_running ? "DID NOT STOP" : "stopped", ms);
+  }
   if (s8_running) {
     unsigned ms = 0;
 
@@ -5404,6 +7167,10 @@ static void run_steps(void) {
    * amplifier's probe (12) does not) */
   for (step = flag_alone ? FIRST_INDEPENDENT_STEP : 1; step <= last_step;
        step++) {
+    if (last_step >= MIC_FIRST_STEP && step >= FIRST_INDEPENDENT_STEP &&
+        step < MIC_FIRST_STEP) {
+      continue; /* (the microphone's steps are 21 to 28: nothing between) */
+    }
     if (!steps[step - 1]()) {
       adsp845_state = -(int)step;
       tell("adsp845: step %u: FAILED; the steps after it are not attempted\n",
@@ -5411,8 +7178,8 @@ static void run_steps(void) {
       break;
     }
     tell("adsp845: step %u: done\n", step);
-    done = step;
     if (step == 11) mic845_probe();
+    done = step;
   }
   step = done;
   new_from = STEPS + 1;

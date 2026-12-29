@@ -34,8 +34,8 @@
  * stack and they carry the gyroscope's rates (hw.sensors.hid, hw.sensors.motion and hw.sensors.gyro 1: sensors=2, none
  * of orientation_hid=0, motion_hid=0, gyro_hid=0, and a gyroscope the kernel has seen answer). A gyroscope that never
  * answers -- not there, powered down, reading zeros or the same rates each time -- gets no service: hw.sensors.gyro is
- * waited for as hw.sensors.hid is (ORIENTATION_WAIT_S) and then given up. Once any of the three says 0 (the gyroscope
- * held stuck, the chip lost, the run's end) the looking stops and the service falls silent. The call that makes the
+ * waited for as hw.sensors.hid is (ORIENTATION_WAIT_S) and then given up. Once registered, the service skips missed
+ * samples and resumes when samples return. The call that makes the
  * events is looked up by name, not linked: a Darwin without IOHIDEventCreateGyroEvent gets no gyroscope service and a
  * line that says so.
  *
@@ -59,21 +59,19 @@ struct gyro_sample {
 	int mrad[3];                    /* x y z, milli-rad/s on Darwin's axes */
 };
 
-/* The hub's latest gyro sample (hid_orientation.h's snapshot), with the
- * accel sample's number and time it was read beside (the two are read
- * together there at the hub's rate; here each from the latest snapshot). */
+/* Keep the gyro's own clock even when the accelerometer is idle. */
 static bool
 gyro_kernel_sample(struct gyro_sample *s)
 {
 	struct hakios_motion_x m;
 	int mg[3], mrad[3];
 
-	if (!motion_snapshot(&m) || !motion_accel_here(&m) || !motion_gyro_here(&m)) {
+	if (!motion_snapshot(&m) || !motion_gyro_here(&m)) {
 		return false;
 	}
 	motion_darwin(&m, mg, mrad);
-	s->number = m.sample[0].count;
-	s->time = m.sample[0].time;
+	s->number = m.sample[1].count;
+	s->time = m.sample[1].time;
 	for (unsigned i = 0; i < 3; i++) {
 		s->mrad[i] = mrad[i];
 	}
@@ -95,17 +93,10 @@ gyro_send(IOHIDServiceClientRef service, const struct gyro_sample *s)
 	return true;
 }
 
-/* Whether the kernel still gives the gyroscope's rates to Darwin's motion stack (hw.sensors.hid, .motion and .gyro). */
-static bool
-gyro_for_darwin(void)
-{
-	return motion_for_darwin() && orientation_kernel_number("hw.sensors.gyro") == 1;
-}
-
 /*
  * The gyroscope's own thread: waits for the kernel to say it follows the sensor for Darwin and gives the motion stack
  * the gyroscope's rates, makes the service, then sends each sample's rates it is asked for, looking every
- * MOTION_LOOK_MS until the kernel says no more.
+ * MOTION_LOOK_MS.
  */
 static void *
 gyro_thread(void *client)
@@ -122,21 +113,9 @@ gyro_thread(void *client)
 
 	pthread_setname_np("hakios gyro");
 	mach_timebase_info(&base);
-	while (orientation_kernel_number("hw.sensors.hid") != 1) {
-		if (++waited > ORIENTATION_WAIT_S) {
-			say("hakios: gyro: the kernel does not follow the sensor for Darwin (hw.sensors.hid; sensors=2): no gyroscope "
-			    "service\n");
-			return NULL;
-		}
-		sleep(1);
-	}
-	if (orientation_kernel_number("hw.sensors.motion") != 1) {
-		say("hakios: gyro: the samples are not for Darwin's motion stack (hw.sensors.motion; motion_hid=0): no gyroscope "
-		    "service\n");
-		return NULL;
-	}
+	motion_want_gyro();
 	for (waited = 0; orientation_kernel_number("hw.sensors.gyro") != 1; sleep(1)) {
-		if (++waited > ORIENTATION_WAIT_S || !motion_for_darwin()) {
+		if (++waited > ORIENTATION_WAIT_S) {
 			say("hakios: gyro: the kernel gives no gyroscope's rates (hw.sensors.gyro; gyro_hid=0, or a gyroscope that does "
 			    "not answer): no gyroscope service\n");
 			return NULL;
@@ -154,7 +133,8 @@ gyro_thread(void *client)
 	if (service == NULL) {
 		return NULL;
 	}
-	while (gyro_for_darwin()) {
+	/* Keep the service registered when a sample read temporarily fails. */
+	for (;;) {
 		long long asked = kept->report_interval;
 
 		if (asked != said) {
@@ -178,8 +158,6 @@ gyro_thread(void *client)
 		}
 		usleep(MOTION_LOOK_MS * 1000);
 	}
-	say("hakios: gyro: the kernel no longer gives the gyroscope's rates (%u sent): the service falls silent\n", sent);
-	return NULL;
 }
 
 /* From the input thread, beside motion_start(): the gyroscope's thread, if this kernel can say anything to it. */

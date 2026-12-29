@@ -22,6 +22,7 @@ IOConnectCallStructMethod(io_connect_t connection, unsigned selector, const void
 		return 0;
 	}
 	assert(selector == DRM_COMMAND_BASE + DRM_MSM_WAIT_FENCE);
+	assert(wait->fence != 0);
 	if (wait->timeout.tv_sec || wait->timeout.tv_nsec) {
 		waits++;
 		if (complete_on_wait) completed = wait->fence;
@@ -45,7 +46,8 @@ main(void)
 	assert(syncobj_add(&s, 17, 17));
 	assert(s.pending == PENDING && s.reached == 1 && s.on_the_way[0].fence == 2);
 	completed = 17;
-	syncobj_poll(&s);
+	uint32_t done = 0;
+	syncobj_poll(&s, &done);
 	assert(s.pending == 0 && s.reached == 17);
 
 	uint32_t handles[2];
@@ -53,6 +55,14 @@ main(void)
 	assert(drmSyncobjCreate(0, 0, &handles[0]) == 0);
 	assert(drmSyncobjCreate(0, 0, &handles[1]) == 0);
 	completed = 0;
+	struct drm_msm_gem_submit_syncobj signal = { .handle = handles[1] };
+	struct drm_msm_gem_submit empty = { .flags = MSM_SUBMIT_SYNCOBJ_OUT,
+	    .nr_out_syncobjs = 1, .out_syncobjs = (uintptr_t)&signal };
+	polls = waits = 0;
+	assert(submit_with_syncobjs(&empty, sizeof(empty)) == 0);
+	assert(drmSyncobjWait(0, &handles[1], 1, 0, 0, NULL) == 0);
+	assert(polls == 0 && waits == 0);
+	assert(drmSyncobjReset(0, &handles[1], 1) == 0);
 	assert(syncobj_add(syncobj_of(handles[0]), 1, 1));
 	errno = EIO;
 	assert(drmSyncobjTimelineWait(0, handles, points, 1, 0, 0, NULL) == -ETIME);
@@ -86,10 +96,11 @@ main(void)
 	syncobj_of(handles[0])->on_the_way[0].point = 2;
 	assert(syncobj_add(syncobj_of(handles[1]), 1, 2));
 	complete_on_wait = true;
-	waits = 0;
+	polls = waits = 0;
 	assert(drmSyncobjTimelineWait(0, handles, points, 2, now_ns() + 1000000000,
 	    DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL) == 0);
 	assert(waits == 1 && completed == 2);
+	assert(polls == 1); /* The successful blocking wait already established completion. */
 	assert(drmSyncobjDestroy(0, handles[0]) == 0);
 	assert(drmSyncobjDestroy(0, handles[1]) == 0);
 	errno = 0;

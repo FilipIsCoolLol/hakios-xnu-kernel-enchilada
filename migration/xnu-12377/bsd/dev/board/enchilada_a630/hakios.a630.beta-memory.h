@@ -51,19 +51,27 @@ static inline const struct a630_beta_allocation *
 a630_beta_address_find(const struct a630_beta_allocator *a, uint64_t address, uint64_t bytes)
 {
     if (!bytes) return 0;
-    for (unsigned i=0;i<a->count;i++) {
-        const struct a630_beta_allocation *b=&a->entries[i];
-        if (address>=b->address && bytes<=b->bytes && address-b->address<=b->bytes-bytes) return b;
+    unsigned first=0, last=a->count;
+    while (first<last) {
+        unsigned mid=first+(last-first)/2;
+        if (a->entries[mid].address<=address) {
+            first=mid+1;
+        } else {
+            last=mid;
+        }
     }
-    return 0;
+    if (first==0) return 0;
+    const struct a630_beta_allocation *b=&a->entries[first-1];
+    return bytes<=b->bytes && address-b->address<=b->bytes-bytes ? b : 0;
 }
 static inline bool
 a630_beta_address_release(struct a630_beta_allocator *a, uint64_t address, uint64_t bytes)
 {
-    for (unsigned i=0;i<a->count;i++) if (a->entries[i].address==address && a->entries[i].bytes==bytes) {
-        for (unsigned j=i+1;j<a->count;j++) a->entries[j-1]=a->entries[j];
-        a->count--; return true;
-    }
-    return false;
+    const struct a630_beta_allocation *b=a630_beta_address_find(a,address,bytes);
+    if (!b || b->address!=address || b->bytes!=bytes) return false;
+    unsigned slot=(unsigned)(b-a->entries);
+    for (unsigned i=slot+1;i<a->count;i++) a->entries[i-1]=a->entries[i];
+    a->count--;
+    return true;
 }
 #endif

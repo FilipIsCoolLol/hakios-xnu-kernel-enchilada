@@ -29,8 +29,8 @@
  *
  * The service is made only while the kernel says the orientation is followed and is for Darwin (hw.sensors.hid 1:
  * sensors=2, and not orientation_hid=0); with a kernel that has no hw.sensors.hid, or that never says 1 within
- * ORIENTATION_WAIT_S of backboardd's start, nothing is made and nothing is looked at again. Once the kernel says 0
- * (the chip lost, the run's end) the looking stops and the service keeps what it said last.
+ * ORIENTATION_WAIT_S of backboardd's start, nothing is made. After registration the service retains its last
+ * orientation during a sample outage and resumes when the readings return.
  *
  * The two calls that make the events are looked up by name (IOHIDEventCreate, IOHIDEventCreateVendorDefinedEvent),
  * not linked: a Darwin without one of them gets no orientation service and a line that says so, not a backboardd that
@@ -47,7 +47,7 @@
 
 #define ORIENTATION_LOOK_MS     100     /* how often the kernel's orientation is looked at: as often as the kernel reads the chip */
 #define ORIENTATION_AGAIN_MS    10000   /* the orientation said again, unchanged, after this long */
-#define ORIENTATION_WAIT_S      60      /* how long after backboardd's start the kernel may take to say it follows the orientation */
+#define ORIENTATION_WAIT_S      180      /* how long after backboardd's start the kernel may take to say it follows the orientation */
 #define ORIENTATION_USAGE_BASE  0x64    /* the usage of "not known"; UIDeviceOrientation N is this plus N */
 
 struct orientation_feed {
@@ -190,8 +190,8 @@ motion_want_gyro(void)
 	size_t size = sizeof(wanted);
 
 	if (sysctlbyname("kern.hakios.sensors_wanted", &wanted, &size, NULL, 0) == 0 &&
-	    (wanted & 0x3) != 0x3) {
-		wanted |= 0x3;
+	    (wanted & 0x2) == 0) {
+		wanted |= 0x2;
 		sysctlbyname("kern.hakios.sensors_wanted", NULL, NULL, &wanted, sizeof(wanted));
 	}
 }
@@ -299,10 +299,10 @@ orientation_kernel_number(const char *name)
 		return sensors_orientation_now();
 	}
 	if (strcmp(name, "hw.sensors.hid") == 0 || strcmp(name, "hw.sensors.motion") == 0) {
-		return motion_snapshot(&m) && motion_accel_here(&m) ? 1 : -1;
+		return motion_snapshot(&m) ? (int)motion_accel_here(&m) : -1;
 	}
 	if (strcmp(name, "hw.sensors.gyro") == 0) {
-		return motion_snapshot(&m) && motion_accel_here(&m) && motion_gyro_here(&m) ? 1 : -1;
+		return motion_snapshot(&m) ? (int)motion_gyro_here(&m) : -1;
 	}
 	if (sysctlbyname(name, &value, &size, NULL, 0) != 0 || size != sizeof(value)) {
 		return -1;
@@ -391,7 +391,7 @@ orientation_service_make(IOHIDEventSystemClientRef client)
 
 /*
  * The orientation's own thread: waits for the kernel to say it follows the orientation for Darwin, makes the service,
- * then looks every ORIENTATION_LOOK_MS until the kernel says it no longer does.
+ * then looks every ORIENTATION_LOOK_MS.
  */
 static void *
 orientation_thread(void *client)
@@ -412,12 +412,13 @@ orientation_thread(void *client)
 	if ((service = orientation_service_make((IOHIDEventSystemClientRef)client)) == NULL) {
 		return NULL;
 	}
-	while (orientation_kernel_number("hw.sensors.hid") == 1) {
-		orientation_look(service, &feed, orientation_now_ms());
+	/* A transient read failure must not end orientation delivery. */
+	for (;;) {
+		if (orientation_kernel_number("hw.sensors.hid") == 1) {
+			orientation_look(service, &feed, orientation_now_ms());
+		}
 		usleep(ORIENTATION_LOOK_MS * 1000);
 	}
-	say("hakios: orientation: the kernel no longer follows the orientation: what was said last stands\n");
-	return NULL;
 }
 
 /* From the input thread, once the touch screen is made: the orientation's thread, if this kernel can say anything to it. */

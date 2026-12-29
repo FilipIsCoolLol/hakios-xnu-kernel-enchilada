@@ -504,6 +504,10 @@ summary(struct eagl *e)
 	    e->frames, e->all_calls / frames, e->all_draws / frames, e->all_triangles / frames, e->most_calls,
 	    e->most_triangles, e->frame_us / frames, e->flush_us / frames, e->wait_us / frames, e->readback_us / frames,
 	    e->attach_us / frames, e->shared, e->refused, e->shaders, e->programs, widest_texture, tallest_texture, e->errors);
+	/* Keep the detailed dump off the compositor thread in normal boots. */
+	if (!frame_lines) {
+		return;
+	}
 	for (unsigned i = 0; i < sizeof(formats) / sizeof(formats[0]) && formats[i].count; i++) {
 		say("hakios-gl:   textures: %s %#x/%#x/%#x: %u times, up to %u x %u\n", formats[i].how, formats[i].internal,
 		    formats[i].format, formats[i].type, formats[i].count, formats[i].widest, formats[i].tallest);
@@ -665,12 +669,56 @@ surface_shared(struct eagl *e, struct image *image)
  * (MiniIOSurface's methodWrapClientImage) -- and adding all of them up every frame took more than half of the drawing
  * thread's time (glprof: the wallpaper alone is 11 MB). One that has been the same STILL_LOOKS looks in a row (about a
  * second) is looked at every STILL_EVERY frames only, each in a frame of its own (by its surface's number); the first
- * change seen makes it looked at every frame again. A still picture that does change is seen at most STILL_EVERY frames
- * late (67 ms); what keeps changing, a picture a program animates, is looked at every frame.
+ * change seen returns it to checking every frame. A still picture that changes is seen within
+ * STILL_EVERY frames; a picture that keeps changing is checked every frame.
  */
 #define STILL_LOOKS     120
 #define STILL_EVERY     8
 static int still_seldom = 1;                    /* boot-arg glstill=0: every surface looked at every frame (for comparing) */
+
+static inline uint64_t
+surface_mix(uint64_t hash, uint64_t word)
+{
+	hash = (hash ^ word) * 0x9e3779b97f4a7c15ull;
+	return hash ^ (hash >> 29);
+}
+
+static uint64_t
+surface_checksum(const uint8_t *base, size_t size)
+{
+	uint64_t a = size, b = 1, c = 2, d = 3;
+	size_t remaining = size;
+
+	/* Independent chains let the CPU hash a whole cache line without serializing every load. */
+	while (remaining >= 32) {
+		uint64_t words[4];
+
+		memcpy(words, base, sizeof(words));
+		a = surface_mix(a, words[0]);
+		b = surface_mix(b, words[1]);
+		c = surface_mix(c, words[2]);
+		d = surface_mix(d, words[3]);
+		base += sizeof(words);
+		remaining -= sizeof(words);
+	}
+	a = surface_mix(surface_mix(surface_mix(a, b), c), d);
+	while (remaining >= 8) {
+		uint64_t word;
+
+		memcpy(&word, base, sizeof(word));
+		a = surface_mix(a, word);
+		base += sizeof(word);
+		remaining -= sizeof(word);
+	}
+	if (remaining != 0) {
+		uint64_t tail = 0;
+
+		memcpy(&tail, base, remaining);
+		a = surface_mix(a, tail);
+	}
+	return a;
+}
+
 static bool
 surface_changed(struct eagl *e, struct image *image)
 {
@@ -678,7 +726,7 @@ surface_changed(struct eagl *e, struct image *image)
 	size_t size = IOSurfaceGetBytesPerRow(surface) * (size_t)(image->height - 1) +
 	    (size_t)image->width * bytes_a_pixel(image->format, image->type);
 	const uint8_t *base = IOSurfaceGetBaseAddress(surface);
-	uint64_t sum = size, word;
+	uint64_t sum;
 
 	if (image->looked == e->frames + 1 || base == NULL || IOSurfaceGetPlaneCount(surface) > 0) {
 		return false;
@@ -687,11 +735,7 @@ surface_changed(struct eagl *e, struct image *image)
 		return false;
 	}
 	image->looked = e->frames + 1;
-	for (size_t at = 0; at + 8 <= size; at += 8) {
-		memcpy(&word, base + at, 8);
-		sum = (sum ^ word) * 0x9e3779b97f4a7c15ull;
-		sum ^= sum >> 29;
-	}
+	sum = surface_checksum(base, size);
 	if (sum == image->sum) {
 		image->unchanged += image->unchanged < STILL_LOOKS;
 		return false;
@@ -781,54 +825,52 @@ surface_to_texture(struct eagl *e, struct image *image)
 	e->upload_bytes += row * (size_t)image->height;
 }
 
-/* What has been drawn into a texture, into its IOSurface, unless it is there (frame_end() waits for it). */
+/* Queue the GPU copy before submitting the frame. */
+static void
+blit_to_surface(struct eagl *e, const struct image *image)
+{
+	GLint read = 0, draw = 0;
+
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+	if (e->reader == 0) {
+		glGenFramebuffers(1, &e->reader);
+	}
+	if (e->writer == 0) {
+		glGenFramebuffers(1, &e->writer);
+	}
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, e->reader);
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image->texture, 0);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, e->writer);
+	glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image->mirror, 0);
+	glBlitFramebuffer(0, 0, image->width, image->height, 0, image->invert ? image->height : 0, image->width,
+	    image->invert ? 0 : image->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw);
+}
+
+/* Notify readers of GPU writes or copy into a surface that could not be imported. */
 static void
 target_to_surface(struct eagl *e, struct image *image)
 {
 	IOSurfaceRef surface = image->surface;
-	size_t row = IOSurfaceGetBytesPerRow(surface);
-	uint8_t *base;
 
 	image->drawn = false;
-	if (image->mirror != 0) {
-		GLint read = 0, draw = 0;
-
-		/* the frame into the surface's memory, by the GPU (blit_targets); upside down if it is drawn so */
-		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-		glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
-		if (e->reader == 0) {
-			glGenFramebuffers(1, &e->reader);
-		}
-		if (e->writer == 0) {
-			glGenFramebuffers(1, &e->writer);
-		}
-		glBindFramebuffer(GL_READ_FRAMEBUFFER, e->reader);
-		glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image->texture, 0);
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, e->writer);
-		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image->mirror, 0);
-		glBlitFramebuffer(0, 0, image->width, image->height, 0, image->invert ? image->height : 0, image->width,
-		    image->invert ? 0 : image->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw);
-		if (IOSurfaceLock(surface, 0, NULL) == 0) {
-			IOSurfaceUnlock(surface, 0, NULL);
+	if (image->mirror != 0 || image->shared) {
+		/* This only updates the seed. Pixel readers wait for the GPU fence. */
+		if (IOSurfaceLock(surface, kIOSurfaceLockAvoidSync, NULL) == 0) {
+			IOSurfaceUnlock(surface, kIOSurfaceLockAvoidSync, NULL);
 		}
 		return;
 	}
-	if (image->shared) {
-		/* whoever looks at the surface's seed is to see that it has changed */
-		if (IOSurfaceLock(surface, 0, NULL) == 0) {
-			IOSurfaceUnlock(surface, 0, NULL);
-		}
-		return;
-	}
+	const size_t row = IOSurfaceGetBytesPerRow(surface);
 	if (e->reader == 0) {
 		glGenFramebuffers(1, &e->reader);
 	}
 	glBindFramebuffer(GL_FRAMEBUFFER, e->reader);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image->texture, 0);
 	if (IOSurfaceLock(surface, 0, NULL) == 0) {
-		base = IOSurfaceGetBaseAddress(surface);
+		uint8_t *base = IOSurfaceGetBaseAddress(surface);
 		glPixelStorei(GL_PACK_ROW_LENGTH, (GLint)(row / 4));
 		glPixelStorei(GL_PACK_ALIGNMENT, 4);
 		if (!image->invert) {
@@ -1164,33 +1206,39 @@ frame_begin(struct eagl *e)
 	}
 }
 
-/*
- * glFlush, glFinish: what was drawn must be where the display takes it from. `finished`: the
- * library has been waited for already.
- */
+/* Submit rendering and all surface blits together before publishing the frame. */
 static void frame_functions(struct eagl *e);
 static void
-frame_end(struct eagl *e, bool finished)
+frame_end(struct eagl *e, bool finish)
 {
 	static unsigned unfollowed;
-	uint64_t before, waited, after;
+	uint64_t before, waited, after, flush_time = 0;
 	unsigned copied = 0, in_place = 0;
 
 	clear_now(e);
 	before = now_us();
 	for (unsigned i = 0; i < e->image_count; i++) {
-		if (e->images[i].target && e->images[i].drawn && e->images[i].mirror != 0) {
-			target_to_surface(e, &e->images[i]);    /* (the GPU's copy: before what follows sends it out) */
-			in_place++;
-			glFlush();                              /* (also after a glFinish: the copy is new since) */
+		struct image *image = &e->images[i];
+
+		if (!image->target || !image->drawn) {
+			continue;
 		}
-		if (e->images[i].target && e->images[i].drawn && e->images[i].shared) {
+		if (image->mirror != 0) {
+			blit_to_surface(e, image);
+		}
+		if (image->mirror != 0 || image->shared) {
 			in_place++;
 		}
 	}
-	if (in_place != 0 && !finished && wait_for_frames) {
-		glFinish();             /* the display's driver reads the surface as soon as it is told of it */
-	} else if (in_place != 0 && !finished && sync_frames) {
+	if (finish || (in_place != 0 && wait_for_frames)) {
+		glFinish();
+	} else {
+		const uint64_t began = now_us();
+		glFlush();
+		flush_time = now_us() - began;
+		e->flushing += flush_time;
+	}
+	if (!finish && !wait_for_frames && in_place != 0 && sync_frames) {
 		/*
 		 * The display's driver waits for the last submission that named the surface -- and Mesa's
 		 * freedreno may still hold a batch back after glFlush, to merge it with the next (submit
@@ -1209,9 +1257,9 @@ frame_end(struct eagl *e, bool finished)
 	waited = now_us();
 	for (unsigned i = 0; i < e->image_count; i++) {
 		if (e->images[i].target && e->images[i].drawn) {
-			copied += !e->images[i].shared;
+			copied += !e->images[i].shared && e->images[i].mirror == 0;
 			target_to_surface(e, &e->images[i]);
-			if (shown_texture != 0) {
+			if (shown_texture != 0 && e->images[i].mirror == 0) {
 				show_texture(e, &e->images[i]);
 			}
 		}
@@ -1258,7 +1306,7 @@ frame_end(struct eagl *e, bool finished)
 	e->all_calls += e->calls;
 	e->all_draws += e->draws;
 	e->all_triangles += e->triangles;
-	e->wait_us += waited - before;
+	e->wait_us += waited - before - flush_time;
 	e->readback_us += after - waited;
 	e->attach_us += e->attaching;
 	e->flush_us += e->flushing;
@@ -1273,7 +1321,7 @@ frame_end(struct eagl *e, bool finished)
 		say("hakios-gl: frame %u: %u GL calls, %u draws, %u triangles, %u clears; %u textures refilled from IOSurfaces "
 		    "(%llu KB); %u picture%s copied out, %u drawn in place; %llu us (%llu handing on, %llu waiting, %llu copying "
 		    "out), %llu before it for the IOSurfaces\n", e->frames, e->calls, e->draws, e->triangles, e->clears, e->uploads,
-		    e->upload_bytes >> 10, copied, copied == 1 ? "" : "s", in_place, after - e->began, e->flushing, waited - before,
+		    e->upload_bytes >> 10, copied, copied == 1 ? "" : "s", in_place, after - e->began, e->flushing, waited - before - flush_time,
 		    after - waited, e->attaching);
 	}
 	if (e->frames == 30 || e->frames % 200 == 0) {
@@ -3336,8 +3384,6 @@ my_glFinish(void *context)
 	if (eagl_tracing) {
 		eagl_trace("glFinish()\n");
 	}
-	clear_now(e);
-	glFinish();
 	frame_end(e, true);
 	EAGL_LEAVE(e, 0x2d0);
 }
@@ -3346,16 +3392,11 @@ static void
 my_glFlush(void *context)
 {
 	struct eagl *e = context;
-	uint64_t began;
 
 	EAGL_ENTER(e, 0x2d8);
 	if (eagl_tracing) {
 		eagl_trace("glFlush()\n");
 	}
-	clear_now(e);
-	began = now_us();
-	glFlush();
-	e->flushing += now_us() - began;
 	frame_end(e, false);
 	EAGL_LEAVE(e, 0x2d8);
 }
@@ -3369,8 +3410,6 @@ my_glFinishObjectAPPLE(void *context, GLenum object, GLint name)
 	(void)object;
 	(void)name;
 	EAGL_ENTER(e, 0xeb8);
-	clear_now(e);
-	glFinish();
 	frame_end(e, true);
 	EAGL_LEAVE(e, 0xeb8);
 }

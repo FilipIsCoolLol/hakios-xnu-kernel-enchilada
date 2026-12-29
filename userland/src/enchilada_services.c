@@ -1,6 +1,7 @@
 /* Native startup service for the matching Enchilada kernel. No raw MMIO from
  * userspace. */
 #include <errno.h>
+#include <notify.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,6 +20,19 @@ static int number(const char *key) {
 static int enable(const char *key) {
   int one = 1;
   return sysctlbyname(key, NULL, NULL, &one, sizeof one);
+}
+/* Publish only complete, debounced kernel positions. State zero means not yet known. */
+static void slider_publish(void) {
+  static int token = -1, previous = -1;
+  int position = number("kern.hakios.alert_slider");
+  if (position < 0 || position > 2 || position == previous) return;
+  if (token < 0 && notify_register_check("com.hakios.alert-slider", &token) != NOTIFY_STATUS_OK) {
+    token = -1; return;
+  }
+  if (notify_set_state(token, (uint64_t)position + 1) != NOTIFY_STATUS_OK ||
+      notify_post("com.hakios.alert-slider") != NOTIFY_STATUS_OK) return;
+  previous = position;
+  fprintf(stderr, "hakios: slider: published position=%d\n", position);
 }
 int main(void) {
   int log = open("/private/var/hakios/charging-audio.log",
@@ -42,7 +56,7 @@ int main(void) {
   for (;;) {
     snprintf(line, sizeof line,
              "%lld enchilada-hardware: charger policy=%d state=%d USB=%d "
-             "input=%d mA path=%d enable=%d cfg2=%d; battery=%d%% %d mV "
+             "input=%d mA requested=%d mA apsd_status=%d apsd_result=%d path=%d enable=%d cfg2=%d; battery=%d%% %d mV "
              "net=%d mA temp=%d mC samples=%d gauge_errors=%d; "
              "spmi_reads_failed=%d writes_failed=%d last_write=%d status=%d; "
              "audio state=%d step=%d amp=%d fault=%d\n",
@@ -50,6 +64,9 @@ int main(void) {
              number("kern.hakios.smb2_charge_state"),
              number("kern.hakios.smb2_usb_online"),
              number("kern.hakios.smb2_input_limit_ma"),
+             number("kern.hakios.smb2_requested_input_ma"),
+             number("kern.hakios.smb2_apsd_status"),
+             number("kern.hakios.smb2_apsd_result"),
              number("kern.hakios.smb2_power_path"),
              number("kern.hakios.smb2_charge_enable"),
              number("kern.hakios.smb2_charge_cfg2"),
@@ -69,6 +86,6 @@ int main(void) {
              number("kern.hakios.adsp845_amp_fault"));
     fputs(line, out);
     if (out != stderr) fputs(line, stderr);
-    sleep(20);
+    for (unsigned i = 0; i < 80; ++i) { slider_publish(); usleep(250000); }
   }
 }

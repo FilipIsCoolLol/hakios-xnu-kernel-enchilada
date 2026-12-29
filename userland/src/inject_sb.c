@@ -2125,6 +2125,8 @@ caenv(void)
 	}
 }
 
+#include "alert_slider.h"
+
 __attribute__((constructor))
 static void
 hakios_springboard_init(void)
@@ -2151,6 +2153,7 @@ hakios_springboard_init(void)
 		});
 		return;
 	}
+	alert_slider_start();
 	caenv();
 	display_link_rates();
 	accessibility_settings();

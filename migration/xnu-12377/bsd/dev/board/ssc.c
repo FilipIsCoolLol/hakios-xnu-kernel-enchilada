@@ -884,11 +884,11 @@ say_state(const char *when)
 	lck_mtx_lock(&ssc_lock);
 	m = ssc.motion;
 	lck_mtx_unlock(&ssc_lock);
-	tell("ssc: %s: streaming %#x of %#x (wanted %#x); accelerometer %u (%s%lld.%03d %s%lld.%03d %s%lld.%03d m/s2), gyroscope %u, "
+	tell("ssc: %s: streaming %#x of %#x (wanted %#x); accelerometer %u (%s%lld.%03d %s%lld.%03d %s%lld.%03d m/s2), gyroscope %u (%s%lld.%03d %s%lld.%03d %s%lld.%03d rad/s), "
 	    "magnetometer %u (%s%lld.%03d %s%lld.%03d %s%lld.%03d uT), light %u (%s%lld.%03d lux), proximity %u (%s, %u), steps %u "
 	    "(%s%lld.%03d), pick-ups %u; %u reports, %u answers, %u refused, %u odd\n", when, m.streaming, m.found, wanted,
 	    m.sample[0].count, MILLI(m.sample[0].v[0]), MILLI(m.sample[0].v[1]), MILLI(m.sample[0].v[2]), m.sample[1].count,
-	    m.sample[2].count, MILLI(m.sample[2].v[0]), MILLI(m.sample[2].v[1]), MILLI(m.sample[2].v[2]), m.sample[3].count,
+	    MILLI(m.sample[1].v[0]), MILLI(m.sample[1].v[1]), MILLI(m.sample[1].v[2]), m.sample[2].count, MILLI(m.sample[2].v[0]), MILLI(m.sample[2].v[1]), MILLI(m.sample[2].v[2]), m.sample[3].count,
 	    MILLI(m.sample[3].v[0]), m.sample[4].count, m.sample[4].v[0] ? "near" : "far", m.sample[4].v[1], m.sample[5].count,
 	    MILLI(m.sample[5].v[0]), m.sample[6].count, ssc.reports, ssc.answers, ssc.refusals, ssc.bad);
 }
@@ -968,7 +968,7 @@ ssc_thread(__unused void *parameter, __unused wait_result_t result)
 			}
 		}
 		follow_wanted(&active);
-		if (last_said == 0 || now_ns() - last_said > 60000000000ull) {
+		if (last_said == 0 || now_ns() - last_said > (ssc.motion.sample[1].count && enchilada_switch_on("gyro_log") ? 1000000000ull : 60000000000ull)) {
 			say_state(last_said == 0 ? "the first word" : "now");
 			last_said = now_ns();
 		}
@@ -1004,6 +1004,10 @@ hakios_ssc_dsp_up(const struct hakios_qrtr_ops *transport)
 	if (ssc.port == NULL || transport->lookup(ssc.port, QMI_SSC, 1, 0) != 0) {
 		tell("ssc: no port on the audio DSP's router: no sensors\n");
 		return;
+	}
+	/* Request gyro samples before backboardd polls their availability. */
+	if (enchilada_switch_on("enchilada_slpi")) {
+		wanted |= 1u << HAKIOS_MOTION_GYRO;
 	}
 	ssc.motion.version = HAKIOS_MOTION_VERSION;
 	ssc.wanted = true;

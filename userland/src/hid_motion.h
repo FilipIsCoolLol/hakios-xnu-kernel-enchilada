@@ -37,8 +37,7 @@
  *
  * The service is made only while the kernel says it follows the orientation for Darwin and that the samples are for
  * the motion stack too (hw.sensors.hid and hw.sensors.motion 1: sensors=2, and neither orientation_hid=0 nor
- * motion_hid=0). Waited for as the orientation's is (ORIENTATION_WAIT_S); once either says 0 the looking stops and
- * the service falls silent. The call that makes the events is looked up by name, not linked: a Darwin without it gets
+ * motion_hid=0). Waited for as the orientation's is (ORIENTATION_WAIT_S); a missed sample is skipped. The call that makes the events is looked up by name, not linked: a Darwin without it gets
  * no accelerometer service and a line that says so.
  *
  * Included right after hid_orientation.h, whose kernel number, wait and HID declarations it uses, and compiled with
@@ -148,17 +147,10 @@ motion_send(IOHIDServiceClientRef service, const struct motion_sample *s)
 	return true;
 }
 
-/* Whether the kernel still has the samples for Darwin's motion stack (hw.sensors.hid and hw.sensors.motion). */
-static bool
-motion_for_darwin(void)
-{
-	return orientation_kernel_number("hw.sensors.hid") == 1 && orientation_kernel_number("hw.sensors.motion") == 1;
-}
-
 /*
  * The accelerometer's own thread: waits for the kernel to say it follows the orientation for Darwin, makes the
  * service if the samples are for the motion stack too, then sends each sample it is asked for, looking every
- * MOTION_LOOK_MS until the kernel says no more.
+ * MOTION_LOOK_MS.
  */
 static void *
 motion_thread(void *client)
@@ -201,7 +193,8 @@ motion_thread(void *client)
 	if (service == NULL) {
 		return NULL;
 	}
-	while (motion_for_darwin()) {
+	/* Keep the service registered when a sample read temporarily fails. */
+	for (;;) {
 		long long asked = kept->report_interval;
 
 		if (asked != said) {
@@ -225,8 +218,6 @@ motion_thread(void *client)
 		}
 		usleep(MOTION_LOOK_MS * 1000);
 	}
-	say("hakios: motion: the kernel no longer gives the samples (%u sent): the service falls silent\n", sent);
-	return NULL;
 }
 
 /* From the input thread, beside orientation_start(): the accelerometer's thread, if this kernel can say anything to it. */

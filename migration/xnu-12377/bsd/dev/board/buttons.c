@@ -173,6 +173,49 @@ find_channel(struct peripheral *p)
 	}
 }
 
+/* ---- OnePlus 6 alert slider, shared with the existing button poll thread ---- */
+#include <sys/sysctl.h>
+#include "enchilada_slider_core.h"
+static vm_offset_t slider_pins[3];
+static struct enchilada_slider_state slider = { -1, -1, 0 };
+static int slider_position = -1, slider_raw = -1, slider_invalid;
+SYSCTL_DECL(_kern_hakios);
+SYSCTL_INT(_kern_hakios, OID_AUTO, alert_slider, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &slider_position, 0, "Enchilada alert slider: -1 unknown, 0 silent, 1 vibrate, 2 ring");
+SYSCTL_INT(_kern_hakios, OID_AUTO, alert_slider_raw, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &slider_raw, 0, "Raw GPIO24/52/126 levels in bits 0/1/2");
+SYSCTL_INT(_kern_hakios, OID_AUTO, alert_slider_invalid, CTLFLAG_RD | CTLFLAG_LOCKED,
+    &slider_invalid, 0, "Samples with no unambiguous slider contact");
+static void slider_init(void) {
+    uint32_t enabled = 1;
+    PE_parse_boot_argn("enchilada_slider", &enabled, sizeof(enabled));
+    if (!enchilada_keys || !enabled) return;
+    /* OOS11 tri_state_key and Linux pinctrl-sdm845 agree on the GPIOs and tiles. */
+    const vm_offset_t addresses[3] = { 0x03d18000UL, 0x03934000UL, 0x0357e000UL };
+    for (unsigned i = 0; i < 3; ++i) {
+        slider_pins[i] = ml_io_map(addresses[i], 0x1000);
+        if (!slider_pins[i] || (*(volatile uint32_t *)slider_pins[i] & ((15u << 2) | (1u << 9)))) {
+            printf("slider: contact %u is unavailable or not a GPIO input; disabled\n", i);
+            slider_pins[0] = 0;
+            return;
+        }
+    }
+    printf("slider: GPIO24/52/126 inputs mapped read-only; top=silent middle=vibrate bottom=ring\n");
+}
+static void slider_poll(void) {
+    if (!slider_pins[0]) return;
+    unsigned levels = 0;
+    for (unsigned i = 0; i < 3; ++i)
+        levels |= (*(volatile uint32_t *)(slider_pins[i] + 4) & 1u) << i;
+    slider_raw = (int)levels;
+    if (enchilada_slider_decode(levels) < 0 && slider_invalid < 0x7fffffff) ++slider_invalid;
+    if (enchilada_slider_sample(&slider, levels)) {
+        slider_position = slider.position;
+        printf("slider: position=%d (%s), raw=%u\n", slider_position,
+            slider_position == 0 ? "silent" : slider_position == 1 ? "vibrate" : "ring", levels);
+    }
+}
+
 /* ---- the two peripherals ------------------------------------------------------------------------- */
 
 /* every peripheral of these PMICs */
@@ -338,6 +381,7 @@ buttons_woken(bool held)
 static void
 buttons_poll(void)
 {
+	slider_poll();
 	static unsigned said;
 	const char *problem;
 	uint8_t status;
@@ -598,6 +642,7 @@ buttons_thread(void *parameter, __unused wait_result_t result)
 		goto out;
 	}
 
+	slider_init();
 	printf("buttons: step 5: watching%s%s%s, every %u ms: power is the side button\n", power.usable ? " power" : "",
 	    volume_up.usable ? " volume-up" : "", volume_down.usable ? " volume-down" : "", POLL_MS);
 	for (unsigned tick = 1;; tick++) {

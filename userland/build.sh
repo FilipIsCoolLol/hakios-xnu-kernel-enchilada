@@ -212,6 +212,15 @@ fi
 mkdir -p obj
 
 if [ -z "$PREBUILT" ] && ! command -v ld64 >/dev/null; then PREBUILT=1; fi
+# APP_GLES_TARGETS names app executables or uses @ios-app on the migrated kernel.
+if [ -n "${APP_GLES_TARGETS:-}" ]; then
+    if [ "$GL" != 1 ] || [ -n "$PREBUILT" ]; then
+        echo "build.sh: APP_GLES_TARGETS requires a GL=1 source build" >&2
+        exit 1
+    fi
+    INJECT="$INJECT
+/redwood/lib/libhakios.appgles.dylib $APP_GLES_TARGETS"
+fi
 # HAKIOS_NATIVE_UFS_METAL_PREFLIGHT_V1: compile the new init even for flash boots using prebuilt programs.
 if [ -n "$FLASHBOOT" ] && [ -n "$PREBUILT" ]; then
     REBUILD_BOOTSTRAP=1
@@ -431,6 +440,15 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 			$DYN -dynamiclib -install_name /redwood/lib/libhakios.gl.dylib -Iobj -framework CoreFoundation \
 				-framework IOKit -framework IOSurface -lobjc $M/libOSMesa.8.dylib -o obj/libhakios.gl.dylib \
 				src/eagl.c src/gl_osmesa.c
+			if [ -n "${APP_GLES_TARGETS:-}" ]; then
+				SDK=${THEOS:-$HOME/theos}/sdks/iPhoneOS16.5.sdk
+				python3 mkappgles.py "$M/gl.xml" "$SDK/System/Library/Frameworks/OpenGLES.framework/OpenGLES.tbd" \
+					"$M/exported-gl.txt" > obj/app_gles_gen.h
+				$DYN -fobjc-arc -Wno-deprecated-declarations -dynamiclib -Iobj \
+					-install_name /redwood/lib/libhakios.appgles.dylib -framework Foundation \
+					-framework QuartzCore -framework OpenGLES -framework CoreGraphics \
+					-o obj/libhakios.appgles.dylib src/app_gles.m
+			fi
 			$DYN -framework CoreFoundation -framework IOKit $M/libOSMesa.8.dylib -o obj/gl_test src/gl_test.c
 			# ... and what this GPU makes of an unsigned integer turned into a float (src/u2f_test.c)
 			$DYN $M/libOSMesa.8.dylib -o obj/u2f_test src/u2f_test.c
@@ -554,6 +572,7 @@ for name in ['tri_vert', 'tri_frag']:
 		if [ -f obj/u2f_test ]; then cp obj/u2f_test root/bin/; fi   # an "if": see the inject.conf loop below
 		[ -f obj/air_run ] && cp obj/air_run root/bin/
 		[ "$GL" = test ] || cp obj/libhakios.gl.dylib root/lib/
+		[ -z "${APP_GLES_TARGETS:-}" ] || cp obj/libhakios.appgles.dylib root/lib/
 	fi
 	# a program is not started with a library that is not there: it would not start at all
 	echo "$INJECT" | while read -r library names; do

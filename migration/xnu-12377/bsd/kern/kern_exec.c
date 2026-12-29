@@ -7030,14 +7030,29 @@ bad:
  */
 static char exec_inject_conf[4096];
 SYSCTL_STRING(_kern, OID_AUTO, exec_inject, CTLFLAG_RW | CTLFLAG_LOCKED, exec_inject_conf, sizeof(exec_inject_conf),
-    "LIBRARY NAME... [; LIBRARY NAME...]: programs started with the library inserted");
+    "LIBRARY NAME... [; LIBRARY NAME...]: names or @ios-app for application executables");
+
+#include "hakios_app_path.h"
+
+static bool
+exec_inject_app(struct image_params *imgp)
+{
+	char path[MAXPATHLEN];
+	int length = sizeof(path);
+
+	return imgp->ip_vp != NULL && imgp->ip_origvattr != NULL &&
+	       (imgp->ip_flags & IMGPF_INTERPRET) == 0 &&
+	       (imgp->ip_origvattr->va_mode & (VSUID | VSGID)) == 0 &&
+	       vn_getpath(imgp->ip_vp, path, &length) == 0 &&
+	       hakios_app_executable_path(path);
+}
 
 static bool
 exec_inject_env(struct image_params *imgp, char *env, size_t size)
 {
 	const char *name, *p = exec_inject_conf;
 	size_t namelen, used;
-	bool any = false;
+	bool any = false, checked_app = false, is_app = false;
 
 	if (*p == 0 || imgp->ip_ndp == NULL) {
 		return false;
@@ -7064,9 +7079,18 @@ exec_inject_env(struct image_params *imgp, char *env, size_t size)
 			while (*p != 0 && *p != ' ' && *p != ';') {
 				p++;
 			}
-			if (!matched && (size_t)(p - word) == namelen && namelen != 0 && liblen != 0 &&
-			    strncmp(word, name, namelen) == 0) {
-				matched = true;         /* this group names this program; its library is added once */
+			size_t wordlen = (size_t)(p - word);
+			if (matched || liblen == 0 || wordlen == 0) {
+				continue;
+			}
+			if (wordlen == sizeof("@ios-app") - 1 && memcmp(word, "@ios-app", wordlen) == 0) {
+				if (!checked_app) {
+					is_app = exec_inject_app(imgp);
+					checked_app = true;
+				}
+				matched = is_app;
+			} else {
+				matched = wordlen == namelen && memcmp(word, name, wordlen) == 0;
 			}
 		}
 		if (matched && liblen != 0 && used + 1 + liblen < size) {

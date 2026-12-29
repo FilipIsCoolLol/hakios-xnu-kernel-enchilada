@@ -1,6 +1,6 @@
 # OnePlus 6 XNU migration
 
-This branch captures the current Enchilada port, its migrated XNU 12377.121.6 source and the local Metal/Vulkan dependency changes as of 26 December 2026.
+This branch captures the Enchilada port, its migrated XNU 12377.121.6 source, and the graphics and peripheral updates through 29 December 2026.
 
 - `xnu-12377/`: complete migrated kernel working source, including GPU/display, UFS, radio, audio, charging, touch, sensors and experimental work. Original kernel licenses remain in that directory.
 - The repository's existing `drivers/`, `userland/` and `tools/`: current custom port source and build scripts.
@@ -10,7 +10,21 @@ This branch captures the current Enchilada port, its migrated XNU 12377.121.6 so
 - `GPU-STATUS.md`: measurements, user observations, accepted fix and test limitations.
 - `boot-args.txt`: next boot profile, identical to the accepted GPU profile except for `torch=3` to enable the existing flashlight driver.
 
-## Current hardware result
+## OpenGL on the OnePlus 6
+
+CoreAnimation uses the framebuffer driver's 60 Hz notifications with `ca_vbl=1`. The Enchilada hardware flip path schedules the fallback refresh timer without coalescing. The compositor batches its IOSurface blits before submission, and the scanout path waits for the GPU and display latch before reusing a buffer. The render and panel dimensions are unchanged.
+
+The last timed swipe test captured 55 presentation intervals with a finger on the screen. The average was 57.1 FPS and the longest interval was 45.9 ms. The tester reported no long hitches and one slowdown while SpringBoard loaded. Bluetooth was tested separately with `bt_after=8`. The controller answered all six HCI checks, registered with iOS, and scanned before SpringBoard loaded.
+
+From standard fastboot on the existing build machine, run `bash tools/boot-enchilada-migrated.sh opengl`. This profile boots iOS and `/private/var` from UFS. It packages the tested timer kernel with the previously tested eight-second Bluetooth profile and tracing off. The combined payload has not had a separate phone test.
+
+The app compatibility bridge is built with `GL=1 APP_GLES_TARGETS=@ios-app` in a source userspace build. The app matcher covers installed app executables on the migrated kernel. SuperTuxKart launched successfully with the bridge.
+
+## Peripheral updates
+
+The migrated kernel includes the on-demand WCD9340 microphone, SMB2 charging updates, the three-position alert slider, and SLPI support for gyro and accelerometer samples. The accompanying userspace sources cover Audio HAL input, charging reporting, slider notifications for SpringBoard, and motion delivery through iOS HID. Motion support still needs validation across CoreMotion apps. Bluetooth bring-up and scanning were verified in the eight-second profile. Keyboard input and Bluetooth audio need separate validation.
+
+## Metal hardware result
 
 The tested iOS UI renders with Metal through metal2vulkan → Turnip → Adreno 630, using the existing DPU display flipping. The user confirmed working App Library blur, responsive app transitions, the wallpaper appearing after startup and functioning sound. More demanding transitions still slow down. No constant 30/45/60 FPS guarantee or complete Metal API conformance is claimed.
 
@@ -25,7 +39,7 @@ cd /media/filip/BuildDrive/hakios-xnu-kernel
 bash tools/boot-enchilada-migrated.sh
 ```
 
-The helper expects the existing `../hakios-migration-build/loader-test/` artifacts; `HAKIOS_MIGRATION_BUILD` can name that build directory elsewhere. It loads the loader, resident image and kernel/startup payload into RAM. It does not flash partitions. This profile reads the existing iOS root from UFS and keeps `/private/var` in RAM, so this session's changes disappear on reboot.
+The helper expects the existing `../hakios-migration-build/loader-test/` artifacts. Set `HAKIOS_MIGRATION_BUILD` if that build directory lives elsewhere. Both modes load the loader, resident image, and kernel/startup payload into RAM. The Metal profile reads the existing iOS root from UFS and keeps `/private/var` in RAM, so its session changes disappear on reboot.
 
 The next profile adds `torch=3`: the driver is linked, but the accepted GPU test omitted this argument and therefore did not expose `/dev/hakios-torch` to the iOS media bridge. The new argument profile was structurally verified but has not been booted in this session. The exact accepted fallback is `probe7-20261226/payload-probe7.bin` with `gpu-cadence-20261226/flashboot-syncfix.apfs`.
 
