@@ -9,8 +9,7 @@ Android.
 
 **Documentation:** [docs/](docs/index.md), and the site, [hackios-web.vercel.app](https://hackios-web.vercel.app).
 
-**News, 10 December 2026:** iOS now boots on the OnePlus 6 (128/8). With working multitouch, volume and power buttons, an with partial GPU aceleration.
-(It's only with OpenGL and it has artifacts in iOS)
+**News, 29 December 2026:** The phone boots into iOS 16.5, with working multi-touch, volume and power buttons, audio (from the bottom speaker), charging , and with partial GPU acceleration (OpenGL works fully at 60 fps, meanwhile Metal only reaches 25~), microphone, display brightness, WiFi (2.4 and 5 GHz), Acton slider (only two states), and partial motion sensors
 [Metal on the Adreno](docs/reference/metal.md),
 [the measurements](docs/reference/metal-measurements.md).
 
