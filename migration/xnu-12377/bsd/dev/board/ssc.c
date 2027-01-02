@@ -42,6 +42,7 @@
 #include <sys/board/motion.h>
 #include <sys/board/qrtr.h>
 #include "enchilada_defaults.h"
+#include "ssc_clock.h"
 
 extern kern_return_t thread_terminate(thread_t thread);
 /* the panel's automatic brightness (board/backlight.c): the light sensor's every reading goes there */
@@ -62,6 +63,7 @@ extern void hakios_als_report(uint32_t millilux, const char *source);
 #define EVENT_LOOKUP            768u            /* from the lookup sensor */
 #define EVENT_CONFIG            768u            /* from a sensor: the stream as it runs */
 #define EVENT_SAMPLE            1025u
+#define EVENT_CALIBRATION       1022u
 #define EVENT_PROXIMITY         769u
 
 #define RATE_50_HZ              0x42480000u     /* 50.0f */
@@ -73,7 +75,7 @@ static const struct {
 	const char *type;               /* the hub's data type */
 	const char *name;               /* ours, for the log */
 	bool on_change;                 /* reports when its value changes (514), not at a rate (513) */
-} kinds[HAKIOS_MOTION_SENSORS] = {
+} kinds[HAKIOS_SSC_STREAMS] = {
 	[HAKIOS_MOTION_ACCEL] = { "accel", "accelerometer", false },
 	[HAKIOS_MOTION_GYRO] = { "gyro", "gyroscope", false },
 	[HAKIOS_MOTION_MAG] = { "mag", "magnetometer", false },
@@ -81,6 +83,9 @@ static const struct {
 	[HAKIOS_MOTION_PROXIMITY] = { "proximity", "proximity sensor", true },
 	[HAKIOS_MOTION_STEPS] = { "pedometer", "step counter", true },
 	[HAKIOS_MOTION_PICKUP] = { "pickup", "pick-up gesture", true },
+	[HAKIOS_SSC_ROTATION] = { "rotv", "magnetic rotation vector", false },
+	[HAKIOS_SSC_GAME_ROTATION] = { "game_rv", "relative rotation vector", false },
+	[HAKIOS_SSC_MAG_CAL] = { "mag_cal", "magnetometer calibration", true },
 };
 
 /* what streams: the sensors' users say (kern.hakios.sensors_wanted); the orientation and the brightness at the start */
@@ -103,26 +108,44 @@ static struct {
 		bool told;              /* its attributes were said */
 		uint32_t raw_said;      /* its unknown events said in full so far */
 		char name[40], vendor[40];
-	} sensor[HAKIOS_MOTION_SENSORS];
+	} sensor[HAKIOS_SSC_STREAMS];
 	struct hakios_motion motion;
 	struct hakios_motion_ring ring;
+	struct hakios_attitude attitude;
+	struct hakios_mag_calibration mag_calibration;
+	struct ssc_clock motion_clock;
 } ssc;
 
 static void say_raw(unsigned s, uint32_t message, const uint8_t *data, size_t length);
+
+/* With ssc_lock held. */
+static uint64_t
+sensor_sample_time(uint64_t hub_time, uint64_t previous)
+{
+	uint64_t now = mach_absolute_time();
+	if (hub_time != 0 && hub_time <= UINT64_MAX / 625) {
+		uint64_t hub_abstime;
+
+		// One 19.2 MHz SSC tick is 625/12 nanoseconds.
+		nanoseconds_to_absolutetime(hub_time * 625 / 12, &hub_abstime);
+		return ssc_sample_time(&ssc.motion_clock, hub_abstime, now, previous);
+	}
+	return now;
+}
 
 /* A sample into the latest and into the ring. With ssc_lock held. */
 static uint32_t
 keep_sample(unsigned s, uint64_t hub_time, const uint32_t v[3], int32_t accuracy)
 {
 	uint32_t count = ++ssc.motion.sample[s].count, at = (count - 1) % HAKIOS_MOTION_RING;
-	uint64_t now = mach_absolute_time();
+	uint64_t time = s <= HAKIOS_MOTION_MAG ? sensor_sample_time(hub_time, ssc.motion.sample[s].time) : mach_absolute_time();
 
-	ssc.motion.sample[s].time = now;
+	ssc.motion.sample[s].time = time;
 	ssc.motion.sample[s].hub_time = hub_time;
 	memcpy(ssc.motion.sample[s].v, v, sizeof(ssc.motion.sample[s].v));
 	ssc.motion.sample[s].accuracy = accuracy;
 	ssc.ring.count[s] = count;
-	ssc.ring.sample[s][at].time = now;
+	ssc.ring.sample[s][at].time = time;
 	memcpy(ssc.ring.sample[s][at].v, v, sizeof(ssc.ring.sample[s][at].v));
 	ssc.ring.sample[s][at].accuracy = accuracy;
 	return count;
@@ -440,7 +463,7 @@ ask_stream(unsigned s, uint32_t rate_bits)
 static int
 sensor_of(uint64_t low, uint64_t high)
 {
-	for (unsigned s = 0; s < HAKIOS_MOTION_SENSORS; s++) {
+	for (unsigned s = 0; s < HAKIOS_SSC_STREAMS; s++) {
 		if (ssc.sensor[s].found && ssc.sensor[s].low == low && ssc.sensor[s].high == high) {
 			return (int)s;
 		}
@@ -492,7 +515,7 @@ lookup_event(const uint8_t *data, size_t length)
 			tell("ssc: lookup \"%s\": %u sensor(s)%s\n", name, ids, ids ? "" : " (none)");
 		}
 	}
-	for (unsigned s = 0; s < HAKIOS_MOTION_SENSORS && type != NULL; s++) {
+	for (unsigned s = 0; s < HAKIOS_SSC_STREAMS && type != NULL; s++) {
 		if (strlen(kinds[s].type) == type_length && memcmp(kinds[s].type, type, type_length) == 0) {
 			ssc.sensor[s].lookups++;
 			if (ids != 0 && !ssc.sensor[s].found) {
@@ -614,12 +637,18 @@ config_event(unsigned s, const uint8_t *data, size_t length)
 	const uint8_t *bytes;
 	size_t n;
 	char mode[24] = "";
+	uint32_t rate = 0;
 
 	while (pr_field(&r, &field, &wire, &value, &bytes, &n)) {
 		if (field == 1 && wire == 5) {
+			rate = (uint32_t)value;
 			lck_mtx_lock(&ssc_lock);
-			ssc.motion.rate[s] = (uint32_t)value;
-			ssc.motion.streaming |= 1u << s;
+			if (s < HAKIOS_MOTION_SENSORS) {
+				ssc.motion.rate[s] = rate;
+				ssc.motion.streaming |= 1u << s;
+			} else {
+				ssc.attitude.streaming |= 1u << s;
+			}
 			lck_mtx_unlock(&ssc_lock);
 		} else if (field == 5 && wire == 2) {
 			size_t k = n < sizeof(mode) - 1 ? n : sizeof(mode) - 1;
@@ -628,7 +657,71 @@ config_event(unsigned s, const uint8_t *data, size_t length)
 			mode[k] = 0;
 		}
 	}
-	tell("ssc: the %s streams at %s%lld.%03d Hz%s%s\n", kinds[s].name, MILLI(ssc.motion.rate[s]), mode[0] ? ", mode " : "", mode);
+	tell("ssc: the %s streams at %s%lld.%03d Hz%s%s\n", kinds[s].name, MILLI(rate), mode[0] ? ", mode " : "", mode);
+}
+
+/* sns_cal_event from the dynamic calibration sensor, distinct from mag's factory calibration. */
+static void
+mag_calibration_event(const uint8_t *data, size_t length)
+{
+	struct pr r = { data, data + length };
+	struct hakios_mag_calibration result = { .version = 1 };
+	uint32_t *vectors[] = { result.bias, result.scale, result.matrix };
+	const unsigned limits[] = { 3, 3, 9 };
+	unsigned counts[] = { 0, 0, 0 };
+	bool have_status = false;
+
+	while (r.at < r.end) {
+		unsigned field, wire;
+		uint64_t value;
+		const uint8_t *bytes;
+		size_t n;
+
+		if (!pr_field(&r, &field, &wire, &value, &bytes, &n))
+			goto invalid;
+		if (field == 4) {
+			if (wire != 0 || have_status || value > 3)
+				goto invalid;
+			result.accuracy = (uint32_t)value;
+			have_status = true;
+		} else if (field >= 1 && field <= 3) {
+			unsigned i = field - 1;
+			if (wire == 5 && counts[i] < limits[i]) {
+				vectors[i][counts[i]++] = (uint32_t)value;
+			} else if (wire == 2 && n % 4 == 0 && n / 4 <= limits[i] - counts[i]) {
+				for (size_t j = 0; j < n; j += 4) {
+					vectors[i][counts[i]++] = (uint32_t)bytes[j] |
+					    (uint32_t)bytes[j + 1] << 8 | (uint32_t)bytes[j + 2] << 16 |
+					    (uint32_t)bytes[j + 3] << 24;
+				}
+			} else {
+				goto invalid;
+			}
+		}
+	}
+	if (!have_status)
+		goto invalid;
+	for (unsigned i = 0; i < 3; i++) {
+		if (counts[i] == 0)
+			continue;
+		if (counts[i] != limits[i])
+			goto invalid;
+		result.fields |= 1u << i;
+	}
+	lck_mtx_lock(&ssc_lock);
+	bool changed = ssc.mag_calibration.accuracy != result.accuracy ||
+	    ssc.mag_calibration.fields != result.fields;
+	ssc.mag_calibration = result;
+	lck_mtx_unlock(&ssc_lock);
+	if (changed)
+		tell("ssc: dynamic magnetic calibration, accuracy %u, fields %#x\n", result.accuracy, result.fields);
+	return;
+
+invalid:
+	ssc.bad++;
+	lck_mtx_lock(&ssc_lock);
+	ssc.mag_calibration.accuracy = 0;
+	lck_mtx_unlock(&ssc_lock);
 }
 
 /* A sample {1 each value: a float, one by one or packed; 2 accuracy}. */
@@ -640,20 +733,45 @@ sample_event(unsigned s, uint64_t hub_time, const uint8_t *data, size_t length)
 	uint64_t value;
 	const uint8_t *bytes;
 	size_t n;
-	uint32_t v[3] = { 0, 0, 0 };
+	uint32_t v[4] = { 0 };
+	unsigned axes = s < HAKIOS_MOTION_SENSORS ? 3 : 4;
 	int32_t accuracy = -1;
 	uint32_t count;
 
 	while (pr_field(&r, &field, &wire, &value, &bytes, &n)) {
-		if (field == 1 && wire == 5 && k < 3) {
+		if (field == 1 && wire == 5 && k < axes) {
 			v[k++] = (uint32_t)value;
 		} else if (field == 1 && wire == 2) {
-			for (size_t i = 0; i + 4 <= n && k < 3; i += 4) {
+			for (size_t i = 0; i + 4 <= n && k < axes; i += 4) {
 				v[k++] = (uint32_t)bytes[i] | (uint32_t)bytes[i + 1] << 8 | (uint32_t)bytes[i + 2] << 16 | (uint32_t)bytes[i + 3] << 24;
 			}
 		} else if (field == 2 && wire == 0) {
 			accuracy = (int32_t)value;
 		}
+	}
+	if (s >= HAKIOS_MOTION_SENSORS) {
+		if (k != 4) {
+			ssc.bad++;
+			return;
+		}
+		for (unsigned i = 0; i < 4; i++) {
+			if ((v[i] & 0x7fffffffu) > 0x3f800000u) {
+				ssc.bad++;
+				return;
+			}
+		}
+		lck_mtx_lock(&ssc_lock);
+		unsigned r = s - HAKIOS_SSC_ROTATION;
+		ssc.attitude.streaming |= 1u << s;
+		ssc.attitude.sample[r].time = sensor_sample_time(hub_time, ssc.attitude.sample[r].time);
+		memcpy(ssc.attitude.sample[r].quaternion, v, sizeof(v));
+		ssc.attitude.sample[r].accuracy = accuracy;
+		count = ++ssc.attitude.sample[r].count;
+		lck_mtx_unlock(&ssc_lock);
+		if (count == 1) {
+			tell("ssc: first %s sample, accuracy %d\n", kinds[s].name, accuracy);
+		}
+		return;
 	}
 	if (s == HAKIOS_MOTION_PROXIMITY && k >= 2) {
 		/* (Xiaomi's: the event's bytes are floats, near as 1.0, then its reading: kept as whole numbers) */
@@ -786,7 +904,9 @@ report(const uint8_t *data, size_t length)
 					gesture_event((unsigned)s, (uint32_t)message, hub_time, body, body_length);
 				} else if (message == EVENT_PROXIMITY && s == HAKIOS_MOTION_PROXIMITY) {
 					proximity_event(hub_time, body, body_length);
-				} else if (message == EVENT_SAMPLE) {
+				} else if (message == EVENT_CALIBRATION && s == HAKIOS_SSC_MAG_CAL) {
+					mag_calibration_event(body, body_length);
+				} else if (message == EVENT_SAMPLE && s < HAKIOS_SSC_MAG_CAL) {
 					sample_event((unsigned)s, hub_time, body, body_length);
 				} else if (message == EVENT_ATTRIBUTES) {
 					attributes_event((unsigned)s, body, body_length);
@@ -869,6 +989,10 @@ ssc_server(__unused void *context, bool arrived, uint32_t service, __unused uint
 		ssc.peer = 0;
 		lck_mtx_lock(&ssc_lock);
 		ssc.motion.streaming = 0;
+		ssc.attitude.streaming = 0;
+		ssc.mag_calibration.accuracy = 0;
+		ssc.motion_clock.ready = false;
+		active = 0;
 		lck_mtx_unlock(&ssc_lock);
 		tell("ssc: the sensor hub has gone\n");
 	}
@@ -901,8 +1025,11 @@ follow_wanted(uint32_t *now_active)
 
 	uint32_t want = wanted;
 
-	for (unsigned s = 0; s < HAKIOS_MOTION_SENSORS; s++) {
-		bool on = (*active_bits >> s) & 1, should = ((want >> s) & 1) && ssc.sensor[s].found;
+	for (unsigned s = 0; s < HAKIOS_SSC_STREAMS; s++) {
+		lck_mtx_lock(&ssc_lock);
+		bool on = (*active_bits >> s) & 1;
+		lck_mtx_unlock(&ssc_lock);
+		bool should = ((want >> s) & 1) && ssc.sensor[s].found;
 
 		if (on == should || ssc.peer == 0) {
 			continue;
@@ -912,15 +1039,27 @@ follow_wanted(uint32_t *now_active)
 				ask_attributes(s);
 				sleep_ms(20);
 			}
-			ask_stream(s, RATE_50_HZ);
+			if (ask_stream(s, RATE_50_HZ) != 0) {
+				continue;
+			}
 			lck_mtx_lock(&ssc_lock);
-			*active_bits |= 1u << s;
+			if (ssc.peer != 0) {
+				*active_bits |= 1u << s;
+			}
 			lck_mtx_unlock(&ssc_lock);
 		} else {
-			ssc_request(ssc.sensor[s].low, ssc.sensor[s].high, MSG_DISABLE, NULL, 0);
+			if (ssc_request(ssc.sensor[s].low, ssc.sensor[s].high, MSG_DISABLE, NULL, 0) != 0) {
+				continue;
+			}
 			lck_mtx_lock(&ssc_lock);
 			*active_bits &= ~(1u << s);
-			ssc.motion.streaming &= ~(1u << s);
+			if (s < HAKIOS_MOTION_SENSORS) {
+				ssc.motion.streaming &= ~(1u << s);
+			} else {
+				ssc.attitude.streaming &= ~(1u << s);
+			}
+			if (s == HAKIOS_SSC_MAG_CAL)
+				ssc.mag_calibration.accuracy = 0;
 			lck_mtx_unlock(&ssc_lock);
 		}
 		if (!(single_shot & 1u << s) || ssc.sensor[s].raw_said == 0) {
@@ -948,21 +1087,22 @@ ssc_thread(__unused void *parameter, __unused wait_result_t result)
 	 * soon as it is wanted.
 	 */
 	while (ssc.wanted) {
-		if (found < HAKIOS_MOTION_SENSORS && round < 36 && (last_lookup == 0 || now_ns() - last_lookup > 5000000000ull)) {
+		if (found < HAKIOS_SSC_STREAMS && round < 36 && (last_lookup == 0 || now_ns() - last_lookup > 5000000000ull)) {
 			last_lookup = now_ns();
 			round++;
-			for (unsigned s = 0; s < HAKIOS_MOTION_SENSORS; s++) {
+			for (unsigned s = 0; s < HAKIOS_SSC_STREAMS; s++) {
 				if (!ssc.sensor[s].found) {
 					ask_lookup(kinds[s].type, true);
 				}
 			}
 		}
 		found = 0;
-		for (unsigned s = 0; s < HAKIOS_MOTION_SENSORS; s++) {
+		for (unsigned s = 0; s < HAKIOS_SSC_STREAMS; s++) {
 			found += ssc.sensor[s].found;
-			if (ssc.sensor[s].found && !((ssc.motion.found >> s) & 1)) {
+			uint32_t *reported = s < HAKIOS_MOTION_SENSORS ? &ssc.motion.found : &ssc.attitude.found;
+			if (ssc.sensor[s].found && !((*reported >> s) & 1)) {
 				lck_mtx_lock(&ssc_lock);
-				ssc.motion.found |= 1u << s;
+				*reported |= 1u << s;
 				lck_mtx_unlock(&ssc_lock);
 				tell("ssc: the %s is there (after %u s)\n", kinds[s].name, round * 5);
 			}
@@ -974,7 +1114,7 @@ ssc_thread(__unused void *parameter, __unused wait_result_t result)
 		}
 		sleep_ms(100);
 	}
-	for (unsigned s = 0; s < HAKIOS_MOTION_SENSORS && ssc.peer != 0; s++) {
+	for (unsigned s = 0; s < HAKIOS_SSC_STREAMS && ssc.peer != 0; s++) {
 		if ((active >> s) & 1) {
 			ssc_request(ssc.sensor[s].low, ssc.sensor[s].high, MSG_DISABLE, NULL, 0);
 		}
@@ -1060,7 +1200,7 @@ sysctl_sensors_wanted SYSCTL_HANDLER_ARGS
 	if (error != 0 || req->newptr == USER_ADDR_NULL) {
 		return error;
 	}
-	if (value < 0 || value >= (1 << HAKIOS_MOTION_SENSORS)) {
+	if (value < 0 || value >= (1 << HAKIOS_SSC_STREAMS)) {
 		return EINVAL;
 	}
 	wanted = (uint32_t)value;
@@ -1087,6 +1227,36 @@ sysctl_motion_ring SYSCTL_HANDLER_ARGS
 }
 
 SYSCTL_DECL(_kern_hakios);
+static int
+sysctl_mag_calibration SYSCTL_HANDLER_ARGS
+{
+	struct hakios_mag_calibration result;
+
+#pragma unused(oidp, arg1, arg2)
+	lck_mtx_lock(&ssc_lock);
+	result = ssc.mag_calibration;
+	lck_mtx_unlock(&ssc_lock);
+	result.version = 1;
+	return SYSCTL_OUT(req, &result, sizeof(result));
+}
+
+static int
+sysctl_attitude SYSCTL_HANDLER_ARGS
+{
+	struct hakios_attitude result;
+
+#pragma unused(oidp, arg1, arg2)
+	lck_mtx_lock(&ssc_lock);
+	result = ssc.attitude;
+	lck_mtx_unlock(&ssc_lock);
+	result.version = 1;
+	return SYSCTL_OUT(req, &result, sizeof(result));
+}
+
+SYSCTL_PROC(_kern_hakios, OID_AUTO, attitude, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
+    sysctl_attitude, "S,hakios_attitude", "fused attitude quaternions from the sensor hub");
+SYSCTL_PROC(_kern_hakios, OID_AUTO, mag_calibration, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
+    sysctl_mag_calibration, "S,hakios_mag_calibration", "dynamic magnetometer calibration from the sensor hub");
 SYSCTL_PROC(_kern_hakios, OID_AUTO, motion_ring, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
     sysctl_motion_ring, "S,hakios_motion_ring", "every sensor's last samples (struct hakios_motion_ring, sys/board/motion.h)");
 SYSCTL_PROC(_kern_hakios, OID_AUTO, sensors_wanted, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,

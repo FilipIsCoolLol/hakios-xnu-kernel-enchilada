@@ -22,6 +22,82 @@ bars_for(int16_t dbm)
 	return 4;
 }
 
+static void
+nas_operator_name(char *name, size_t capacity, const uint8_t *bytes, size_t length)
+{
+	static const uint16_t alphabet[128] = {
+		'@', 0x00a3, '$', 0x00a5, 0x00e8, 0x00e9, 0x00f9, 0x00ec,
+		0x00f2, 0x00c7, '\n', 0x00d8, 0x00f8, '\r', 0x00c5, 0x00e5,
+		0x0394, '_', 0x03a6, 0x0393, 0x039b, 0x03a9, 0x03a0, 0x03a8,
+		0x03a3, 0x0398, 0x039e, 0, 0x00c6, 0x00e6, 0x00df, 0x00c9,
+		[0x24] = 0x00a4, [0x40] = 0x00a1, [0x5b] = 0x00c4, [0x5c] = 0x00d6,
+		[0x5d] = 0x00d1, [0x5e] = 0x00dc, [0x5f] = 0x00a7, [0x60] = 0x00bf,
+		[0x7b] = 0x00e4, [0x7c] = 0x00f6, [0x7d] = 0x00f1, [0x7e] = 0x00fc, [0x7f] = 0x00e0,
+	};
+	static const uint16_t extension[128] = {
+		[0x14] = '^', [0x28] = '{', [0x29] = '}', [0x2f] = '\\', [0x3c] = '[', [0x3d] = '~',
+		[0x3e] = ']', [0x40] = '|', [0x65] = 0x20ac,
+	};
+	size_t ascii = 0, used = 0;
+	bool escape = false;
+
+	/* Current PLMN provides a byte count and no encoding tag. */
+	while (ascii < length && bytes[ascii] >= 0x20 && bytes[ascii] <= 0x7e) {
+		ascii++;
+	}
+	size_t end = ascii;
+	while (end < length && bytes[end] == 0) {
+		end++;
+	}
+	if (end == length) {
+		used = ascii < capacity ? ascii : capacity - 1;
+		memcpy(name, bytes, used);
+		name[used] = 0;
+		return;
+	}
+	size_t spare = length * 8 % 7;
+	if (spare != 0 && bytes[length - 1] >> (8 - spare) != 0) {
+		name[0] = 0;
+		return;
+	}
+	for (size_t bit = 0; bit + 7 <= length * 8; bit += 7) {
+		size_t octet = bit / 8;
+		unsigned shift = bit % 8;
+		unsigned value = bytes[octet] >> shift;
+
+		if (shift > 1) {
+			value |= (unsigned)bytes[octet + 1] << (8 - shift);
+		}
+		value &= 0x7f;
+		/* Seven spare bits can look like a final '@' or carriage return. */
+		if (!escape && bit + 7 == length * 8 && (value == 0 || value == 0x0d)) {
+			break;
+		}
+		if (!escape && value == 0x1b) {
+			escape = true;
+			continue;
+		}
+		uint16_t c = escape ? extension[value] : (alphabet[value] ? alphabet[value] : (uint16_t)value);
+		escape = false;
+		if (c < 0x20) {
+			used = 0;
+			break;
+		}
+		size_t width = c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+		if (width >= capacity - used) {
+			break;
+		}
+		if (width == 3) {
+			name[used++] = (char)(0xe0 | c >> 12);
+			name[used++] = (char)(0x80 | ((c >> 6) & 0x3f));
+		} else if (width == 2) {
+			name[used++] = (char)(0xc0 | c >> 6);
+		}
+		name[used++] = (char)(width == 1 ? c : 0x80 | (c & 0x3f));
+	}
+	name[escape ? 0 : used] = 0;
+}
+
 int
 hakios_nas_apply(struct hakios_nas_state *state, const void *frame, size_t length)
 {
@@ -73,22 +149,14 @@ hakios_nas_apply(struct hakios_nas_state *state, const void *frame, size_t lengt
 			 * bars only while registered, from the last reading there is.
 			 */
 			next.registered = value[0] == 1;
+			next.packet_attached = value[2] == 1;
 			next.bars = next.registered && next.has_signal ? bars_for(next.dbm) : 0;
 			serving = true;
 		} else if (message == 0x24 && type == 0x12 && size >= 5 && size >= (size_t)5 + value[4]) {
-			/*
-			 * the current PLMN: MCC, MNC (16 bits each), the description's length and bytes. The name is the
-			 * network's, and goes to the log and to a sysctl: up to a zero, and every byte that is not printable
-			 * ASCII a '?' (an escape would act on the console that shows it)
-			 */
-			unsigned n = value[4] < sizeof(next.operator_name) - 1 ? value[4] : sizeof(next.operator_name) - 1, i;
-
 			next.mcc = le16(value);
 			next.mnc = le16(value + 2);
-			for (i = 0; i < n && value[5 + i] != 0; i++) {
-				next.operator_name[i] = value[5 + i] >= 0x20 && value[5 + i] <= 0x7e ? (char)value[5 + i] : '?';
-			}
-			next.operator_name[i] = 0;
+			nas_operator_name(next.operator_name, sizeof(next.operator_name), value + 5, value[4]);
+			serving = true;
 		} else if (message == 0x24 && type == 0x1a && size >= 1) {
 			next.has_tz = true;
 			next.tz_quarters = (int8_t)value[0];
@@ -112,7 +180,8 @@ hakios_nas_apply(struct hakios_nas_state *state, const void *frame, size_t lengt
 		next.bars = next.registered ? bars_for(level) : 0;
 	}
 	if (!serving && !signal) return 0;
-	if (next.registered == state->registered && next.has_signal == state->has_signal && next.mcc == state->mcc && next.mnc == state->mnc &&
+	if (next.registered == state->registered && next.packet_attached == state->packet_attached &&
+	    next.has_signal == state->has_signal && next.mcc == state->mcc && next.mnc == state->mnc &&
 	    strcmp(next.operator_name, state->operator_name) == 0 && next.has_tz == state->has_tz &&
 	    next.tz_quarters == state->tz_quarters && next.dst_hours == state->dst_hours &&
 	    next.radio_interface == state->radio_interface && next.dbm == state->dbm && next.bars == state->bars) return 0;
@@ -172,24 +241,37 @@ hakios_nas_client_open(struct hakios_nas_client *client, const struct hakios_qrt
 	return 0;
 }
 
+static int
+nas_send(struct hakios_nas_client *client, uint8_t *request, size_t length)
+{
+	if (client == NULL || client->port == NULL || !client->connected) return -1;
+	uint16_t transaction = __atomic_add_fetch(&client->transaction, 1, __ATOMIC_RELAXED);
+	if (transaction == 0) transaction = __atomic_add_fetch(&client->transaction, 1, __ATOMIC_RELAXED);
+	request[1] = (uint8_t)transaction;
+	request[2] = (uint8_t)(transaction >> 8);
+	return client->transport->send(client->port, client->peer_node, client->peer_port, request, length);
+}
+
 int
 hakios_nas_client_poll(struct hakios_nas_client *client)
 {
 	uint8_t request[7] = {0};
-	const uint16_t messages[2] = {0x24, 0x4f};
-	int error;
-	if (client == NULL || client->port == NULL || !client->connected) return -1;
+	const uint8_t messages[2] = {0x24, 0x4f};
+
 	for (unsigned i = 0; i < 2; i++) {
-		client->transaction++;
-		if (client->transaction == 0) client->transaction++;
-		request[1] = (uint8_t)client->transaction;
-		request[2] = (uint8_t)(client->transaction >> 8);
-		request[3] = (uint8_t)messages[i];
-		request[4] = (uint8_t)(messages[i] >> 8);
-		error = client->transport->send(client->port, client->peer_node, client->peer_port, request, sizeof(request));
+		request[3] = messages[i];
+		int error = nas_send(client, request, sizeof(request));
 		if (error != 0) return error;
 	}
 	return 0;
+}
+
+int
+hakios_nas_client_register(struct hakios_nas_client *client)
+{
+	uint8_t request[] = { 0, 0, 0, 0x22, 0, 4, 0, 1, 1, 0, 1 }; /* automatic registration */
+
+	return nas_send(client, request, sizeof(request));
 }
 
 void

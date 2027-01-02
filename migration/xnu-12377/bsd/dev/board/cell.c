@@ -419,13 +419,13 @@ hakios_cell_session(bool up, uint32_t address, uint32_t mask, uint32_t gateway, 
 	}
 }
 
-void
+bool
 hakios_cell_attach(void)
 {
 	uint32_t t = 0;
 
 	if (cell_attached || !hakios_ipa_data_ready()) {
-		return;
+		return cell_attached;
 	}
 	PE_parse_boot_argn("modem_ipa_data_trace", &t, sizeof(t));
 	cell_trace = t != 0;
@@ -433,4 +433,5 @@ hakios_cell_attach(void)
 	if (cell_attached && session.up) {
 		hakios_net_link_state_unit(CELL_UNIT, true);
 	}
+	return cell_attached;
 }

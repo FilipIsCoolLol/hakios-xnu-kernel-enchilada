@@ -10847,9 +10847,15 @@ necp_client_copy_interface(__unused struct necp_fd_data *fd_data, struct necp_cl
 	int error = 0;
 	u_int32_t interface_index = 0;
 	struct necp_interface_details interface_details = {};
+	enum {
+		legacy_prefix = offsetof(struct necp_interface_details, hwcsum_flags),
+		legacy_size = legacy_prefix + sizeof(uint32_t),
+	};
+	_Static_assert(legacy_prefix == 108 && legacy_size == 112, "iOS 16 interface details ABI");
+	bool legacy = uap->buffer_size == legacy_size;
 
 	if (uap->client_id == 0 || uap->client_id_len != sizeof(u_int32_t) ||
-	    uap->buffer_size < sizeof(interface_details) ||
+	    (!legacy && uap->buffer_size < sizeof(interface_details)) ||
 	    uap->buffer == 0) {
 		NECPLOG0(LOG_ERR, "necp_client_copy_interface bad input");
 		error = EINVAL;
@@ -10998,8 +11004,16 @@ necp_client_copy_interface(__unused struct necp_fd_data *fd_data, struct necp_cl
 	ifnet_head_done();
 	lck_mtx_unlock(rnh_lock);
 
-	// If the client is using an older version of the struct, copy that length
-	error = copyout(&interface_details, uap->buffer, sizeof(interface_details));
+	/* iOS 16 places the radio fields before the newer checksum flags. */
+	if (legacy) {
+		uint8_t details[legacy_size] = {};
+		memcpy(details, &interface_details, legacy_prefix);
+		details[legacy_prefix] = interface_details.radio_type;
+		details[legacy_prefix + 1] = interface_details.radio_channel;
+		error = copyout(details, uap->buffer, sizeof(details));
+	} else {
+		error = copyout(&interface_details, uap->buffer, sizeof(interface_details));
+	}
 	if (error) {
 		NECPLOG(LOG_ERR, "necp_client_copy_interface copyout error (%d)", error);
 		goto done;

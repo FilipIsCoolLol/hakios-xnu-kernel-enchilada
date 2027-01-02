@@ -662,7 +662,7 @@ number(int value)
 struct service {
 	CFMutableDictionaryRef properties;
 	volatile bool opened;
-	volatile long long report_interval;     /* the "ReportInterval" a client last set (microseconds; -1: none yet) */
+	_Atomic long long report_interval;       /* the last ReportInterval (microseconds, -1 if unset) */
 };
 
 /* The properties of a service of ours; the event server asks for them one at a time. */
@@ -670,7 +670,14 @@ static CFTypeRef
 service_copy_property(__unused void *target, void *refcon, __unused IOHIDServiceClientRef service, CFStringRef key)
 {
 	static CFMutableSetRef asked;
-	CFTypeRef value = CFDictionaryGetValue(((struct service *)refcon)->properties, key);
+	struct service *state = refcon;
+	CFTypeRef value = CFDictionaryGetValue(state->properties, key);
+	if (CFEqual(key, CFSTR("ReportInterval"))) {
+		long long interval = state->report_interval;
+		if (interval >= 0) {
+			return CFNumberCreate(NULL, kCFNumberSInt64Type, &interval);
+		}
+	}
 
 	if (asked == NULL) {
 		asked = CFSetCreateMutable(NULL, 0, &kCFTypeSetCallBacks);
@@ -922,10 +929,8 @@ micros(uint64_t absolute)
 
 /* the phone's orientation, as a service of its own beside the touch screen and the buttons */
 #include "hid_orientation.h"
-/* ... and the accelerometer's samples, for Darwin's motion stack, as another */
+/* Accelerometer, gyroscope and compass services for the motion stack. */
 #include "hid_motion.h"
-/* ... and the gyroscope's rates, for the same, as a third */
-#include "hid_gyro.h"
 
 static void *
 input_thread(__unused void *arg)
@@ -969,8 +974,7 @@ input_thread(__unused void *arg)
 	if (screen != NULL) {
 		buttons = make_service(client, "HakiOS buttons", HID_PAGE_CONSUMER, HID_USAGE_CONSUMER_CONTROL, false);
 		orientation_start(client);      /* (the phone's orientation, when the kernel follows it: hid_orientation.h) */
-		motion_start(client);           /* (the accelerometer's samples, when the kernel gives them: hid_motion.h) */
-		gyro_start(client);             /* (the gyroscope's rates, when the kernel gives them: hid_gyro.h) */
+		motion_start(client);
 	}
 	say("hakios: input: touch screen service %p, buttons %p\n", (void *)screen, (void *)buttons);
 	dispatch_semaphore_signal(input_services_made); /* see wait_for_als_arrival() */

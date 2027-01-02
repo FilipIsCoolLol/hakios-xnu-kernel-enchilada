@@ -58,7 +58,7 @@ index aec500dcd2707be231767be91a205d5fec65259a..e6b3b236c709c6e6a2efece4c57d5bd5
   NmbBuffer *handle=nmb_buffer_new_no_copy_releasing(gDevice,base,bytes,MTLResourceStorageModeShared,releaseSurface,(void *)CFRetain(surface));
   if(!handle){CFRelease(surface);NBLOG(@"native-metal: surface import refused: %@",lastError());return nil;}
   gSurfaceImportsMade++;buffer=[NBBuffer new];buffer.handle=handle;buffer.options=MTLResourceStorageModeShared;buffer.importedSurface=surface;
-@@ -1442,8 +1454,41 @@ static std::string quartzCoreCallers();
+@@ -1442,8 +1454,51 @@ static std::string quartzCoreCallers();
  // no runtime handle: it is stitched from its bitcode (functionBitcode) and refused as a pipeline's own function.
  static NBFunction *ciKernelFunction(NBLibrary *library,NSString *name);
  static bool forEachLibraryEntry(NBLibrary *library,const std::function<bool(const std::string &,int)> &visit);
@@ -96,6 +96,16 @@ index aec500dcd2707be231767be91a205d5fec65259a..e6b3b236c709c6e6a2efece4c57d5bd5
 +                                 error:(NSError **)error {
 + (void)cache;
 + return values?[self newFunctionWithName:name constantValues:values error:error]:[self newFunctionWithName:name];
++}
++// VectorKit passes a pipeline library; its cached Apple GPU code cannot be used by Turnip.
++- (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values pipelineLibrary:(id)pipelineLibrary
++                                 error:(NSError **)error {
++ (void)pipelineLibrary;
++ if(!name.length){if(error)*error=nbError(@"a function name is required");return nil;}
++ if(values)return [self newFunctionWithName:name constantValues:values error:error];
++ id<MTLFunction> function=[self newFunctionWithName:name];
++ if(error)*error=function?nil:nbError([NSString stringWithFormat:@"function %@: %@",name,lastError()]);
++ return function;
 +}
  - (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values error:(NSError **)error {
   return [self nb_newFunctionWithName:name constantValues:values zeroRest:NO error:error];

@@ -372,9 +372,23 @@ battery_power_source(void)
  * method list is said once in the log, for the posting to be found; and the signal item is asked
  * to update itself every few seconds while the kernel's state changes.
  */
-static void (*original_update_signal_item)(id self, SEL sel, long item, void *data, id sim, void *getter, void *setter);
+static void (*original_update_signal_item)(id self, SEL sel, int item, void *data, id sim, void *getter, void *setter);
 static id cellular_aggregator;
-static int cellular_last_bars = -2, cellular_said;
+static int cellular_last_bars = -2;
+
+static int
+cellular_int(const char *field)
+{
+	char key[64];
+
+	snprintf(key, sizeof(key), "kern.hakios.cellular845_%s", field);
+	int value = sysctl_int(key);
+	if (value != -1) {
+		return value;
+	}
+	snprintf(key, sizeof(key), "kern.hakios.cellular_%s", field);
+	return sysctl_int(key);
+}
 
 /* The getters and setters are blocks (their type is "@?"): called through the block's own invoke pointer, with the block first. */
 struct block_layout {
@@ -385,103 +399,107 @@ struct block_layout {
 #define BLOCK_CALL(block, type, ...) ((type)((struct block_layout *)(block))->invoke)((block), __VA_ARGS__)
 
 static void
-update_signal_item(id self, SEL sel, long item, void *data, id sim, void *getter, void *setter)
+update_signal_item(id self, SEL sel, int item, void *data, id sim, void *getter, void *setter)
 {
-	int up = sysctl_int("kern.hakios.cellular_up"), registered = sysctl_int("kern.hakios.cellular_registered");
-	int bars = sysctl_int("kern.hakios.cellular_bars"), dbm = sysctl_int("kern.hakios.cellular_dbm");
-	int shown;
+	if (pthread_main_np()) {
+		cellular_aggregator = self;
+	}
+	original_update_signal_item(self, sel, item, data, sim, getter, setter);
+	if (!pthread_main_np() || cellular_int("registered") <= 0 || setter == NULL || data == NULL) {
+		cellular_last_bars = -2;
+		return;
+	}
+	int bars = cellular_int("bars");
+	int shown = bars <= 0 ? 0 : bars > 4 ? 4 : bars;
 
-	cellular_aggregator = self;
-	if (original_update_signal_item) {
-		original_update_signal_item(self, sel, item, data, sim, getter, setter);
+	BLOCK_CALL(setter, void (*)(void *, int), shown);
+	((void (*)(id, SEL, long, BOOL))objc_msgSend)(self, sel_registerName("_setItem:enabled:"), item, YES);
+	if (shown != cellular_last_bars) {
+		say("hakios: cellular: %d reported bars (item %d)\n", shown, item);
+		cellular_last_bars = shown;
 	}
-	if (cellular_said++ < 8) {
-		say("hakios: cellular: signal item %ld: data %p, SIM info %p, getter %p, setter %p; the kernel says up %d registered %d bars %d dbm %d\n",
-		    item, data, (void *)sim, getter, setter, up, registered, bars, dbm);
-	}
-	/*
-	 * Force the signal item on. Darwin hides it unless its own cellular stack (CommCenter, which is
-	 * not here) says there is service, so the bars never appear on their own. The kernel knows
-	 * the modem's state, so once it is up the item is shown here with the kernel's bars; when the
-	 * kernel has a reading but zero bars (a brief "no signal" sample, or a reading just after
-	 * registration) at least one bar is forced so the icon is visibly present rather than empty.
-	 * modem_bars_off=1 (as a sysctl) is not honoured; set kern.hakios.cellular_up=0 to hide it.
-	 */
-	/*
-	 * The kernel's NAS state alternates between two reports -- "registered, signal not read" and
-	 * "not registered, -86 dBm" -- so at the moments it says registered the dBm reads 0. The last
-	 * real reading (within a minute) stands in for it.
-	 */
-	{
-		static int last_dbm;
-		static time_t last_dbm_at;
-		time_t now = time(NULL);
-
-		if (dbm < 0) {
-			last_dbm = dbm;
-			last_dbm_at = now;
-		} else if (last_dbm < 0 && now - last_dbm_at < 60) {
-			dbm = last_dbm;
-		}
-	}
-	shown = bars;
-	if (shown <= 0 && dbm < 0) {
-		shown = dbm >= -95 ? 4 : dbm >= -105 ? 3 : dbm >= -115 ? 2 : 1;   /* derive from dBm when bars is 0 */
-	}
-	if (shown <= 0 && (up > 0 || registered > 0)) {
-		shown = 1;                      /* up but no reading yet: still show the icon */
-	}
-	if (shown > 5) {
-		shown = 5;
-	}
-	if ((up > 0 || registered > 0) && shown > 0 && setter != NULL && data != NULL) {
-		BLOCK_CALL(setter, void (*)(void *, void *, int), data, shown);
-		((void (*)(id, SEL, long, BOOL))objc_msgSend)(self, sel_registerName("_setItem:enabled:"), item, YES);
-		if (shown != cellular_last_bars) {
-			say("hakios: cellular: %d bars shown (item %ld; kernel bars %d, %d dBm, registered %d)\n", shown, item, bars, dbm, registered);
-		}
-	}
-	cellular_last_bars = shown;
 }
 
-static void (*original_update_service_item)(id self, SEL sel, long item, void *data, id sim, id other, void *g1, void *s1, void *g2, void *s2,
+static void (*original_update_service_item)(id self, SEL sel, int item, void *data, id sim, id other, void *g1, void *s1, void *g2, void *s2,
     void *g3, void *s3, void *g4, void *s4);
+static void (*original_refresh_service_item)(id self, SEL sel);
+static bool updating_primary_service;
 
-/*
- * The service item ("No SIM", the network's name): once the kernel's modem is registered, the
- * network's name (sysctl kern.hakios.cellular_operator) goes in through the item's string setter
- * and the item is switched on.
- */
+static bool
+cellular_string(const char *key, char *text, size_t capacity)
+{
+	size_t length = capacity;
+	if (sysctlbyname(key, text, &length, NULL, 0) == 0 && length > 0 && length <= capacity && text[length - 1] == '\0') {
+		return true;
+	}
+	text[0] = 0;
+	return false;
+}
+
 static void
-update_service_item(id self, SEL sel, long item, void *data, id sim, id other, void *g1, void *s1, void *g2, void *s2, void *g3, void *s3,
+cellular_label(int registered, char *name, size_t capacity)
+{
+	if (registered > 0) {
+		if (!cellular_string("kern.hakios.cellular845_operator", name, capacity)) {
+			cellular_string("kern.hakios.cellular_operator", name, capacity);
+		}
+		if (name[0] == 0) {
+			strlcpy(name, "Cellular", capacity);
+		}
+		return;
+	}
+	char sim[32] = "";
+	const char *label = "";
+
+	if (cellular_string("kern.hakios.sim_status", sim, sizeof(sim))) {
+		if (strcmp(sim, "SIM detected") == 0) {
+			label = "Searching";
+		} else if (strcmp(sim, "SIM ready") == 0 || strcmp(sim, "SIM error") == 0) {
+			label = "No Service";
+		} else if (strcmp(sim, "No SIM") == 0 || strcmp(sim, "SIM locked") == 0) {
+			label = sim;
+		}
+	}
+	strlcpy(name, label, capacity);
+}
+
+static void
+refresh_service_item(id self, SEL sel)
+{
+	if (!pthread_main_np()) {
+		original_refresh_service_item(self, sel);
+		return;
+	}
+	cellular_aggregator = self;
+	bool previous = updating_primary_service;
+	updating_primary_service = true;
+	original_refresh_service_item(self, sel);
+	updating_primary_service = previous;
+}
+
+static void
+update_service_item(id self, SEL sel, int item, void *data, id sim, id other, void *g1, void *s1, void *g2, void *s2, void *g3, void *s3,
     void *g4, void *s4)
 {
-	static int said;
 	static char shown[64];
-	char name[64] = "";
-	size_t size = sizeof(name) - 1;
-	int registered = sysctl_int("kern.hakios.cellular_registered");
+	char name[sizeof(shown)];
 
-	if (original_update_service_item) {
-		original_update_service_item(self, sel, item, data, sim, other, g1, s1, g2, s2, g3, s3, g4, s4);
+	original_update_service_item(self, sel, item, data, sim, other, g1, s1, g2, s2, g3, s3, g4, s4);
+	if (!pthread_main_np() || !updating_primary_service || s1 == NULL || data == NULL) {
+		return;
 	}
-	sysctlbyname("kern.hakios.cellular_operator", name, &size, NULL, 0);
-	if (said++ < 4) {
-		say("hakios: cellular: service item %ld: data %p, SIM info %p, other %p; string getter %p setter %p, content type getter %p "
-		    "setter %p; the kernel's network \"%s\"\n", item, data, (void *)sim, (void *)other, g1, s1, g3, s3, name);
-	}
-	if (registered > 0 && name[0] != 0 && s1 != NULL && data != NULL) {
-		CFStringRef string = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+	cellular_label(cellular_int("registered"), name, sizeof(name));
+	CFStringRef string = name[0] != 0 ? CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8) : NULL;
 
-		if (string != NULL) {
-			BLOCK_CALL(s1, void (*)(void *, void *, CFStringRef), data, string);
-			((void (*)(id, SEL, long, BOOL))objc_msgSend)(self, sel_registerName("_setItem:enabled:"), item, YES);
-			if (strcmp(shown, name) != 0) {
-				snprintf(shown, sizeof(shown), "%s", name);
-				say("hakios: cellular: service \"%s\" shown (item %ld)\n", name, item);
-			}
-			CFRelease(string);
+	if (string != NULL) {
+		/* The setter captures its data and takes only the new string. */
+		BLOCK_CALL(s1, void (*)(void *, CFStringRef), string);
+		((void (*)(id, SEL, long, BOOL))objc_msgSend)(self, sel_registerName("_setItem:enabled:"), item, YES);
+		if (strcmp(shown, name) != 0) {
+			snprintf(shown, sizeof(shown), "%s", name);
+			say("hakios: cellular: service \"%s\" shown (item %d)\n", name, item);
 		}
+		CFRelease(string);
 	}
 }
 
@@ -503,11 +521,11 @@ set_signal_mode(id self, SEL sel, long mode)
 	bool cellular = name != NULL && strstr(name, "Cellular") != NULL;
 	long wanted = mode;
 
-	if (cellular && mode < 8 && !(said_modes & (1u << mode))) {
+	if (cellular && mode >= 0 && mode < 8 && !(said_modes & (1u << mode))) {
 		said_modes |= 1u << mode;
 		say("hakios: cellular: %s asked for signal mode %ld\n", name, mode);
 	}
-	if (cellular && sysctl_int("kern.hakios.cellular_registered") > 0 && mode != cellular_active_mode) {
+	if (cellular && cellular_int("registered") > 0 && mode != cellular_active_mode) {
 		wanted = cellular_active_mode;
 	}
 	original_set_signal_mode(self, sel, wanted);
@@ -545,70 +563,60 @@ cellular_hook(void)
 		Class cls = objc_getClass("SBStatusBarStateAggregator");
 		Method method = cls ? class_getInstanceMethod(cls, sel_registerName(service_selector)) : NULL;
 
-		if (method) {
+		if (method && strcmp(method_getTypeEncoding(method), "v108@0:8i16@20@28@36@?44@?52@?60@?68@?76@?84@?92@?100") == 0) {
 			say("hakios: cellular: -[SBStatusBarStateAggregator %s] at %#lx, types \"%s\": looked at\n", service_selector,
 			    (uintptr_t)method_getImplementation(method) - slide, method_getTypeEncoding(method));
-			original_update_service_item = (void (*)(id, SEL, long, void *, id, id, void *, void *, void *, void *, void *, void *, void *,
+			original_update_service_item = (void (*)(id, SEL, int, void *, id, id, void *, void *, void *, void *, void *, void *, void *,
 			    void *))method_getImplementation(method);
 			method_setImplementation(method, (IMP)update_service_item);
+			SEL refresh = sel_registerName("_updateServiceItem");
+			Method primary = class_getInstanceMethod(cls, refresh);
+			if (primary && strcmp(method_getTypeEncoding(primary), "v16@0:8") == 0) {
+				original_refresh_service_item = (void (*)(id, SEL))method_getImplementation(primary);
+				method_setImplementation(primary, (IMP)refresh_service_item);
+			}
 		}
 	}
 	const char *selector = "_updateSignalStrengthItem:withData:SIMInfo:barsGetter:barsSetter:";
 	Class cls = objc_getClass("SBStatusBarStateAggregator");
 	Method method = cls ? class_getInstanceMethod(cls, sel_registerName(selector)) : NULL;
 
-	if (method == NULL) {
+	if (method != NULL && strcmp(method_getTypeEncoding(method), "v52@0:8i16@20@28@?36@?44") == 0) {
+		original_update_signal_item = (void (*)(id, SEL, int, void *, id, void *, void *))method_getImplementation(method);
+		method_setImplementation(method, (IMP)update_signal_item);
+	} else {
 		say("hakios: cellular: no -[SBStatusBarStateAggregator %s]\n", selector);
+	}
+	if (original_refresh_service_item == NULL && original_update_signal_item == NULL) {
 		return;
 	}
-	say("hakios: cellular: -[SBStatusBarStateAggregator %s] at %#lx, types \"%s\": replaced\n", selector,
-	    (uintptr_t)method_getImplementation(method) - slide, method_getTypeEncoding(method));
-	original_update_signal_item = (void (*)(id, SEL, long, void *, id, void *, void *))method_getImplementation(method);
-	method_setImplementation(method, (IMP)update_signal_item);
-	{
-		/* the whole class, once: which updaters and posters there are */
-		unsigned count = 0;
-		Method *list = class_copyMethodList(cls, &count);
-		char line[1024] = "";
-		size_t at = 0;
-
-		for (unsigned i = 0; list && i < count; i++) {
-			const char *name = sel_getName(method_getName(list[i]));
-			size_t n = strlen(name);
-
-			if (at + n + 2 > sizeof(line)) {
-				say("hakios: cellular: aggregator methods: %s\n", line);
-				line[0] = 0;
-				at = 0;
-			}
-			memcpy(line + at, name, n);
-			at += n;
-			line[at++] = ' ';
-			line[at] = 0;
-		}
-		if (at) {
-			say("hakios: cellular: aggregator methods: %s\n", line);
-		}
-		free(list);
-	}
-	/* every 3 s: when the kernel's registration or bars change, the item is asked to update itself */
+	/* A carrier description can arrive after the registration and SIM state have settled. */
 	dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
 
 	dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), 3 * NSEC_PER_SEC, NSEC_PER_SEC / 2);
 	dispatch_source_set_event_handler(timer, ^{
 		static int last_registered = -2, last_bars = -2;
-		int registered = sysctl_int("kern.hakios.cellular_registered"), bars = sysctl_int("kern.hakios.cellular_bars");
+		static char last_label[64];
+		char label[sizeof(last_label)];
+		int registered = cellular_int("registered"), bars = cellular_int("bars");
 
-		if ((registered != last_registered || bars != last_bars) && cellular_aggregator != nil) {
+		if (cellular_aggregator == nil) {
+			return;
+		}
+		cellular_label(registered, label, sizeof(label));
+		if (original_refresh_service_item != NULL && (registered != last_registered || strcmp(last_label, label) != 0)) {
+			strlcpy(last_label, label, sizeof(last_label));
+			((void (*)(id, SEL))objc_msgSend)(cellular_aggregator, sel_registerName("_updateServiceItem"));
+		}
+		if (original_update_signal_item != NULL && (registered != last_registered || bars != last_bars)) {
 			SEL update = sel_registerName("_updateSignalStrengthItem");
 
-			last_registered = registered;
-			last_bars = bars;
 			if (class_getInstanceMethod(object_getClass(cellular_aggregator), update)) {
 				((void (*)(id, SEL))objc_msgSend)(cellular_aggregator, update);
-				say("hakios: cellular: the signal item asked to update (registered %d, bars %d)\n", registered, bars);
 			}
 		}
+		last_registered = registered;
+		last_bars = bars;
 	});
 	dispatch_resume(timer);
 }
@@ -2237,9 +2245,8 @@ hakios_springboard_init(void)
 				say("hakios: cellular: %s has no such method\n", classes[c]);
 			}
 		}
-		say("hakios: cellular: the kernel says up=%d registered=%d bars=%d dbm=%d radio=%d\n", sysctl_int("kern.hakios.cellular_up"),
-		    sysctl_int("kern.hakios.cellular_registered"), sysctl_int("kern.hakios.cellular_bars"),
-		    sysctl_int("kern.hakios.cellular_dbm"), sysctl_int("kern.hakios.cellular_radio"));
+		say("hakios: cellular: the kernel says up=%d registered=%d bars=%d dbm=%d radio=%d\n", cellular_int("up"),
+		    cellular_int("registered"), cellular_int("bars"), cellular_int("dbm"), cellular_int("radio"));
 	}
 	cellular_hook();
 	say("hakios: battery UI: shows%% %s, set-shows%% %s, bolt %s, chargePercent %s, setChargePercent %s, lockscreen ring %s\n",

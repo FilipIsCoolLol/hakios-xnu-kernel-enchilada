@@ -5,6 +5,7 @@
 <key>ProgramArguments</key><array><string>/redwood/bin/procursus_store</string><string>watch</string></array>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>10</integer>
+<key>JetsamProperties</key><dict><key>Priority</key><integer>30</integer></dict>
 <key>UserName</key><string>root</string><key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>/dev/console</string>
 <key>StandardErrorPath</key><string>/dev/console</string>

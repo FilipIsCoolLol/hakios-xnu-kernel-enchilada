@@ -913,7 +913,7 @@ empty_tree(const char *path, int depth)
 	off_t position = 0;
 	ssize_t n;
 	struct stat st;
-	int fd = open(path, O_RDONLY | O_DIRECTORY, 0), passes = 0;
+	int fd = open(path, O_RDONLY | O_DIRECTORY, 0), passes = 0, progress;
 
 	if (fd < 0 || depth > 32) {
 		if (fd >= 0) {
@@ -921,28 +921,35 @@ empty_tree(const char *path, int depth)
 		}
 		return;
 	}
-	/* what is removed moves the rest, so the directory is read again from its start until it is empty (or stuck) */
-	while (passes++ < 64 && (n = getdirentries(fd, buf, sizeof(buf), &position)) > 0) {
-		for (ssize_t at = 0; at < n; at += ((struct dirent *)(buf + at))->d_reclen) {
-			const char *name = ((struct dirent *)(buf + at))->d_name;
-			size_t lp = strlen(path), ln = strlen(name);
-
-			if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || lp + ln + 2 > sizeof(child)) {
-				continue;
-			}
-			memcpy(child, path, lp);
-			child[lp] = '/';
-			memcpy(child + lp + 1, name, ln + 1);
-			if (lstat(child, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR) {
-				empty_tree(child, depth + 1);
-				rmdir(child);
-			} else {
-				unlink(child);
-			}
-		}
+	/*
+	 * What is removed moves the rest, so the directory is read again from its start while a pass
+	 * still removes something (this clears a whole data volume, not only a handful of tmp files).
+	 */
+	do {
+		progress = 0;
 		position = 0;
 		lseek(fd, 0, 0);
-	}
+		while (passes++ < 100000 && (n = getdirentries(fd, buf, sizeof(buf), &position)) > 0) {
+			for (ssize_t at = 0; at < n; at += ((struct dirent *)(buf + at))->d_reclen) {
+				const char *name = ((struct dirent *)(buf + at))->d_name;
+				size_t lp = strlen(path), ln = strlen(name);
+
+				if ((name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) ||
+				    lp + ln + 2 > sizeof(child)) {
+					continue;
+				}
+				memcpy(child, path, lp);
+				child[lp] = '/';
+				memcpy(child + lp + 1, name, ln + 1);
+				if (lstat(child, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR) {
+					empty_tree(child, depth + 1);
+					progress |= rmdir(child) == 0;
+				} else {
+					progress |= unlink(child) == 0;
+				}
+			}
+		}
+	} while (progress && passes < 100000);
 	close(fd);
 }
 
@@ -1006,6 +1013,16 @@ mount_writable(void)
 		if (flash_root_mode && data != NULL && !var_kept) {
 			printf("procursus: persistent HFS+ unavailable; refusing to replace saved data with a fresh RAM bootstrap\n");
 			procursus_failed = 1; return;
+		}
+		/*
+		 * One-shot factory reset of the kept data volume: only a boot line that asks for it
+		 * (var_erase=1) empties /private/var, so the volume comes up as on its first boot.
+		 * The flag lives in that boot's cmdline alone; nothing is written to the volume.
+		 */
+		if (var_kept && boot_arg("var_erase") != NULL) {
+			printf("  var_erase=1: emptying /private/var on the data volume\n");
+			empty_tree("/private/var", 0);
+			printf("  var_erase=1: /private/var emptied; rebuilding the first-boot layout\n");
 		}
 	}
 	if (var_kept) {

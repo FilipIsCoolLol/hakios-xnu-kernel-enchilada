@@ -10409,9 +10409,6 @@ OSKext::handleRequest(
 	    predicate->isEqualTo(kKextRequestPredicateMissingAuxKCBundles) ||
 	    predicate->isEqualTo(kKextRequestPredicateAuxKCBundleAvailable) ||
 	    predicate->isEqualTo(kKextRequestPredicateDaemonReady)) {
-		if (!iokitDaemonAvailable()) {
-			panic("Received unexpected request in environment where " kIOKitDaemonName " is unavailable");
-		}
 		if (hostPriv == HOST_PRIV_NULL) {
 			OSKextLog(/* kext */ NULL,
 			    kOSKextLogErrorLevel |
@@ -10448,6 +10445,10 @@ OSKext::handleRequest(
 			    kOSKextLogErrorLevel |
 			    kOSKextLogIPCFlag,
 			    "Access Failure - client not entitled to manage non-primary KCs");
+			goto finish;
+		}
+		if (!iokitDaemonAvailable()) {
+			result = kOSKextReturnUnsupported;
 			goto finish;
 		}
 

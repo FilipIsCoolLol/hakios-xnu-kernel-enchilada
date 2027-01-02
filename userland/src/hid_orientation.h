@@ -122,20 +122,9 @@ static orientation_vendor_fn orientation_vendor_create;
  * rates. So: accel is negated into gravity in milli-g below, gyro is not
  * turned, and the orientation is worked out here (the detector is
  * board/orientation_core.h's, copied: what is tested there is what runs
- * here). orientation_kernel_number() below then answers the hw.sensors.*
- * names the rest of these headers ask for, from the snapshot.
+ * here). orientation_kernel_number() uses this snapshot for orientation.
  */
-struct hakios_motion_sample_x {
-	uint64_t time, hub_time;
-	uint32_t v[3];
-	int32_t accuracy;
-	uint32_t count;
-};
-struct hakios_motion_x {
-	uint32_t version, streaming, found;
-	uint32_t rate[7];
-	struct hakios_motion_sample_x sample[7];
-};
+#include "hid_motion_feed.h"
 
 static bool
 motion_snapshot(struct hakios_motion_x *m)
@@ -145,7 +134,7 @@ motion_snapshot(struct hakios_motion_x *m)
 	if (sysctlbyname("kern.hakios.motion", m, &size, NULL, 0) != 0 || size != sizeof(*m)) {
 		return false;
 	}
-	return m->version == 3;
+	return m->version == MOTION_VERSION;
 }
 
 static double
@@ -156,44 +145,10 @@ motion_float(uint32_t bits)
 	return (double)v.f;
 }
 
-/* The hub's accel/gyro as Darwin's motion stack reads them: milli-g of
- * gravity (the hub's proper acceleration turned), milli-rad/s of rate. */
-static void
-motion_darwin(const struct hakios_motion_x *m, int mg[3], int mrad[3])
-{
-	for (unsigned i = 0; i < 3; i++) {
-		mg[i] = (int)(-motion_float(m->sample[0].v[i]) * 1000.0 / 9.80665);
-		mrad[i] = (int)(motion_float(m->sample[1].v[i]) * 1000.0);
-	}
-}
-
 static bool
-motion_accel_here(const struct hakios_motion_x *m)
+motion_sensor_here(const struct hakios_motion_x *m, unsigned sensor)
 {
-	return (m->found & (1u << 0)) != 0 && m->sample[0].count != 0 &&
-	       (m->streaming & (1u << 0)) != 0;
-}
-
-static bool
-motion_gyro_here(const struct hakios_motion_x *m)
-{
-	return (m->found & (1u << 1)) != 0 && m->sample[1].count != 0 &&
-	       (m->streaming & (1u << 1)) != 0;
-}
-
-/* Ask the hub for the gyroscope too (its default stream set has none: the
- * accelerometer, the light sensor, the step counter and pick-up). */
-static void
-motion_want_gyro(void)
-{
-	int wanted = 0;
-	size_t size = sizeof(wanted);
-
-	if (sysctlbyname("kern.hakios.sensors_wanted", &wanted, &size, NULL, 0) == 0 &&
-	    (wanted & 0x2) == 0) {
-		wanted |= 0x2;
-		sysctlbyname("kern.hakios.sensors_wanted", NULL, NULL, &wanted, sizeof(wanted));
-	}
+	return (m->found & m->streaming & (1u << sensor)) != 0 && m->sample[sensor].time != 0;
 }
 
 /* ---- the orientation detector (board/orientation_core.h, copied) ------------ */
@@ -267,27 +222,30 @@ static int
 sensors_orientation_now(void)
 {
 	struct hakios_motion_x m;
-	int mg[3], mrad[3];
 
 	if (!motion_snapshot(&m)) {
 		return -1;
 	}
-	if (!motion_accel_here(&m)) {
+	if (!motion_sensor_here(&m, 0)) {
 		return 0;
 	}
-	motion_darwin(&m, mg, mrad);
 	if (m.sample[0].count != orient_x.seen) {
+		int mg[3];
+
 		orient_x.seen = m.sample[0].count;
+		for (unsigned i = 0; i < 3; i++) {
+			double axis = -motion_float(m.sample[0].v[i]) * 1000.0 / 9.80665;
+			if (!isfinite(axis) || fabs(axis) > ORIENT_G_MAX_X) {
+				return orient_x.current;
+			}
+			mg[i] = (int)axis;
+		}
 		orient_update_x(mg[0], mg[1], mg[2]);
 	}
 	return orient_x.current;
 }
 
-/* A number the kernel says (an int sysctl), or -1 when it says none. The
- * hw.sensors.* names are answered from the hub snapshot (above): hid is 1
- * while the accelerometer streams, motion is the same (these headers are
- * the motion stack's only caller here), gyro while the gyroscope streams
- * too; the orientation is the detector's. Any other name is the kernel's. */
+/* Answer the orientation service's legacy sysctl names from SSC. */
 static int
 orientation_kernel_number(const char *name)
 {
@@ -298,11 +256,8 @@ orientation_kernel_number(const char *name)
 	if (strcmp(name, "hw.sensors.orientation") == 0) {
 		return sensors_orientation_now();
 	}
-	if (strcmp(name, "hw.sensors.hid") == 0 || strcmp(name, "hw.sensors.motion") == 0) {
-		return motion_snapshot(&m) ? (int)motion_accel_here(&m) : -1;
-	}
-	if (strcmp(name, "hw.sensors.gyro") == 0) {
-		return motion_snapshot(&m) ? (int)motion_gyro_here(&m) : -1;
+	if (strcmp(name, "hw.sensors.hid") == 0) {
+		return motion_snapshot(&m) ? (int)motion_sensor_here(&m, 0) : -1;
 	}
 	if (sysctlbyname(name, &value, &size, NULL, 0) != 0 || size != sizeof(value)) {
 		return -1;

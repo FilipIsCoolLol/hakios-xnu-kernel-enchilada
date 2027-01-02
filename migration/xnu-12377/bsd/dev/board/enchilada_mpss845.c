@@ -90,6 +90,8 @@
 #include <vm/memory_types.h>
 #include <pexpert/pexpert.h>
 #include "enchilada_defaults.h"
+#include "lte_qmi.h"
+#include "sim_uim.h"
 #include <sys/errno.h>
 #include <sys/kauth.h>
 #include <sys/stat.h>
@@ -131,6 +133,10 @@ static bool ipa_firmware_load(void);
 static void ipa_firmware_stop(void);
 static bool ipa_loaded;                 /* the IPA's firmware runs (ipa_firmware_load()) */
 static uint32_t ipa_mem_offset;          /* where the IPA's local memory begins, as its register says */
+static int lte_mode;
+static bool lte_cell_attached;
+static _Atomic bool lte_ipa_ready;
+static _Atomic bool lte_wds_wanted;
 static bool rmtfs_share(bool in);
 static bool rmtfs_start(void);
 static void rmtfs_stop(void);
@@ -247,6 +253,9 @@ ipa8_asked(void)
 {
 	uint32_t value = 0;
 
+	if (lte_mode) {
+		return 10;
+	}
 	PE_parse_boot_argn("ipa8", &value, sizeof(value));
 	return value;
 }
@@ -1659,6 +1668,9 @@ static bool
 dsp_shutdown(const char *why)
 {
 	printf("mpss: %u: %s: the modem is asked to stop, then halted and put back in reset\n", step, why);
+	if (lte_mode) {
+		hakios_ipa_data_stop(leaving);
+	}
 	if (!leaving) {
 		wlfw_stop();
 		link_stop();
@@ -1669,6 +1681,10 @@ dsp_shutdown(const char *why)
 	if (!leaving) {
 		rmtfs_share(false);
 		wlfw_msa_back();
+		if (lte_mode && ipa_loaded) {
+			ipa_firmware_stop();
+			ipa_loaded = false;
+		}
 	}
 	dsp_started = false;
 	if (rails_asked) {
@@ -1927,6 +1943,13 @@ step_our_item(void)
 		printf("mpss: %u: item %u made, at %#lx\n", step, ITEM_SMP2P_OURS, smem_phys + our_item);
 	}
 	/* zeroes; from processor 0 to 1, room for 16 entries, "master-kernel" at zero, feature bit 0; last the version */
+	if (lte_mode) {
+		ipa_stage = ipa8_asked();
+		ipa_loaded = option_default_on("modem_ipa_fw") && ipa_firmware_load();
+		if (!lte_cell_attached) {
+			tell("mpss: LTE: packet engine unavailable; continuing with SIM and Wi-Fi\n");
+		}
+	}
 	snprintf(last_write, sizeof(last_write), "step %u filled in our SMP2P item", step);
 	for (uint32_t at = 0; at < sizeof(ours); at += 4) {
 		smem_poke(our_item + at, 0);
@@ -1949,10 +1972,12 @@ step_our_item(void)
 
 		/* ipa8=9: the IPA 3.5.1 is set up before the modem (its firmware, memory, hardware, our data path): the entry
 		 * says its clock is on and the answer valid (bit 1, bit 0), as Linux's ipa_smp2p.c once its IPA is powered */
-		if (ipa8_asked() >= 9) {
+		if (ipa_loaded && hakios_ipa_data_ready() && (!lte_mode || lte_cell_attached)) {
 			ipa = 3;
 		}
-		PE_parse_boot_argn("modem_ipa", &ipa, sizeof(ipa));
+		if (!lte_mode) {
+			PE_parse_boot_argn("modem_ipa", &ipa, sizeof(ipa));
+		}
 		if (ipa != 0) {
 			bzero(name, sizeof(name));
 			strlcpy((char *)name, "ipa", sizeof(name));
@@ -2195,7 +2220,7 @@ ipa_hardware_init(void)
  * alone, the rest zeroed, canaries before the tables (2 each), the modem's headers and processing contexts (2 each)
  * and the microcontroller's event ring (1); the modem's processing contexts at 0x7d0.
  */
-static void
+static bool
 ipa351_memory_init(void)
 {
 	static const struct {
@@ -2208,6 +2233,12 @@ ipa351_memory_init(void)
 
 	need(&ipa_sram);
 	need(&ipa_regs);
+	uint32_t shared = rd(ipa_regs.base + 0x54);
+	ipa_mem_offset = 8 * (shared >> 16);
+	if (ipa_mem_offset + size > ipa_sram.size || size > 8 * (shared & 0xffff)) {
+		tell("mpss: ipa: unexpected SDM845 SRAM layout %#x\n", shared);
+		return false;
+	}
 	bb_say("ipa: 3.5.1: the local memory\n");
 	for (uint32_t at = 0x288; at < size; at += 4) {
 		wr(ipa_sram.base + ipa_mem_offset + at, 0);
@@ -2221,6 +2252,7 @@ ipa351_memory_init(void)
 	settle();
 	tell("mpss: ipa: 3.5.1: its local memory zeroed (0x288..%#x at offset %#x), the canaries written, the processing contexts at "
 	    "%#x\n", size, ipa_mem_offset, ipa_mem_offset + 0x07d0);
+	return true;
 }
 
 static void
@@ -2700,17 +2732,32 @@ hakios_mpss_wifi_space_off(void)
 	printf("mpss: wifi: the radio's stream and context %u of the SMMU are put back as they were found\n", wifi_space.context);
 }
 
+static const uint8_t *
+ipa_file(const char *name, uint64_t *size, bool *owned)
+{
+	const uint8_t *data = hakios_image_file("fw", name, size, NULL);
+
+	if (data != NULL) {
+		return data;
+	}
+	data = root_file(name, size);
+	*owned = data != NULL;
+	return data;
+}
+
 static bool
 ipa_firmware_load(void)
 {
-	const uint8_t *header, *segment_file[8] = { NULL };
+	const uint8_t *header = NULL, *segment_file[8] = { NULL };
 	uint64_t header_size = 0, segment_size[8] = { 0 }, answer = ~0ull;
 	struct elf_segment segments[8];
 	volatile uint8_t *memory;
 	vm_offset_t page = 0;
 	uint32_t count, loaded = 0, highest = 0, size;
 	int32_t result;
-	bool ok = false;
+	bool ok = false, clock_on = false, header_owned = false, segment_owned[8] = { false };
+	const char *fw = "ipa_fws";
+	char path[96], override[80] = { 0 };
 
 	PE_parse_boot_argn("modem_ipa_fw_at", &ipa_fw_memory, sizeof(ipa_fw_memory));
 	ipa_fw_size = ipa_fw_memory == 0x8c400000u ? 0x10000u : ipa_fw_memory == 0x8b700000u ? 0x1a000u : 0xa000u;
@@ -2720,42 +2767,26 @@ ipa_firmware_load(void)
 	if (ipa_stage == 0) {
 		PE_parse_boot_argn("ipa8", &ipa_stage, sizeof(ipa_stage));
 	}
-#ifndef HAKIOS_ENCHILADA_IPA351
-	if (ipa_stage >= 8 && !option("modem_ipa_raw")) {
-		tell("mpss: IPA 3.5.1 data path is not yet migrated; refusing ipa8 >= 8\n");
-		return false;
-	}
-#endif
-	bb_say("ipa: the clock (IP0)\n");
-	if (!ipa_clock(true)) {
-		printf("mpss: %u: the IPA's clock is not on: its firmware is not loaded (a start without the clock ends the kernel)\n", step);
-		return false;
-	}
-	bb_say("ipa: the clock is on; next the SMMU\n");
-	if (!option("modem_ipa_smmu_off")) {
-		ipa_space_on();
-	}
-	bb_say("ipa: the SMMU done\n");
 	if (ipa_stage == 2) {
-		tell("mpss: %u: ipa8=2: the IPA's clock and SMMU, and no more\n", step);
+		if (ipa_clock(true) && !option("modem_ipa_smmu_off")) {
+			ipa_space_on();
+		}
 		return false;
 	}
-	{
-		/* the IPA's firmware file is SoC-specific (dt: qcom,firmware-name of qcom,ipa_fws; "yupik_ipa_fws"
-		 * on the first phone, something else on another SoC); soc_ipa_fw= overrides the name */
-		char fw[80], path[96];
-
-		strlcpy(fw, "ipa_fws", sizeof(fw));       /* the 6T: pmOS's ipa_fws.mbn, split into .mdt and .b02-.b04 */
-		PE_parse_boot_argn("soc_ipa_fw", fw, sizeof(fw));
-		snprintf(path, sizeof(path), "image/%s.mdt", fw);
-		header = root_file(path, &header_size);
-		if (header == NULL) {
-			printf("mpss: %u: no fw/%s: the IPA's firmware is not loaded\n", step, path);
-			return false;
-		}
+	if (PE_parse_boot_argn("soc_ipa_fw", override, sizeof(override))) {
+		override[sizeof(override) - 1] = 0;
+		fw = override;
+	}
+	snprintf(path, sizeof(path), "image/%s.mdt", fw);
+	header = ipa_file(path, &header_size, &header_owned);
+	if (header == NULL) {
+		tell("mpss: ipa: missing fw/%s\n", path);
+		return false;
 	}
 	count = header_size >= 52 ? header[44] | header[45] << 8 : 0;
-	if (memcmp(header, "\177ELF\1", 5) != 0 || count == 0 || count > 8 || 52 + 32 * count > header_size) {
+	if (count == 0 || count > 8 || header_size > PAGE_SIZE || 52 + 32 * count > header_size ||
+	    memcmp(header, "\177ELF\1\1\1", 7) != 0 ||
+	    header[28] != 52 || header[29] || header[30] || header[31] || header[42] != 32 || header[43]) {
 		printf("mpss: %u: the IPA's .mdt is not such a header (%u segments)\n", step, count);
 		goto out;
 	}
@@ -2775,26 +2806,31 @@ ipa_firmware_load(void)
 		}
 		if (relocatable && lowest != ~0u) {
 			for (uint32_t i = 0; i < count; i++) {
-				segments[i].paddr = segments[i].paddr - lowest + ipa_fw_memory;
+				if (segments[i].type == 1 && !MDT_HASH(segments[i].flags) && segments[i].memory_size != 0) {
+					uint64_t address = (uint64_t)segments[i].paddr - lowest + ipa_fw_memory;
+					if (address > UINT32_MAX) {
+						goto out;
+					}
+					segments[i].paddr = (uint32_t)address;
+				}
 			}
 		}
 	}
 	for (uint32_t i = 0; i < count; i++) {
-		char name[48];
-
 		if (segments[i].type != 1 || MDT_HASH(segments[i].flags) || segments[i].memory_size == 0) {
 			continue;
 		}
-		if (segments[i].paddr < ipa_fw_memory || (uint64_t)segments[i].paddr + segments[i].memory_size > ipa_fw_memory + ipa_fw_size) {
+		if (segments[i].file_size > segments[i].memory_size || segments[i].paddr < ipa_fw_memory ||
+		    (uint64_t)segments[i].paddr + segments[i].memory_size > (uint64_t)ipa_fw_memory + ipa_fw_size) {
 			printf("mpss: %u: the IPA's segment %u (%#x, %#x bytes) is not within its memory\n", step, i, segments[i].paddr,
 			    segments[i].memory_size);
 			goto out;
 		}
 		if (segments[i].file_size != 0) {
-			snprintf(name, sizeof(name), "image/ipa_fws.b%02u", i);
-			segment_file[i] = root_file(name, &segment_size[i]);
+			snprintf(path, sizeof(path), "image/%s.b%02u", fw, i);
+			segment_file[i] = ipa_file(path, &segment_size[i], &segment_owned[i]);
 			if (segment_file[i] == NULL || segment_size[i] != segments[i].file_size) {
-				printf("mpss: %u: fw/%s: %s\n", step, name, segment_file[i] == NULL ? "not there" : "not the size the header says");
+				tell("mpss: ipa: fw/%s: %s\n", path, segment_file[i] == NULL ? "missing" : "unexpected size");
 				goto out;
 			}
 		}
@@ -2803,8 +2839,23 @@ ipa_firmware_load(void)
 		}
 		loaded++;
 	}
-	size = ((highest + 0xfff) & ~0xfffu) - ipa_fw_memory;
+	if (loaded == 0 || highest <= ipa_fw_memory || ipa_fw_memory % PAGE_SIZE != 0) {
+		goto out;
+	}
+	size = (uint32_t)round_page(highest - ipa_fw_memory);
+	if (size > ipa_fw_size) {
+		goto out;
+	}
 	printf("mpss: %u: the IPA's image: %u segments to load, %#x bytes from %#x\n", step, loaded, size, ipa_fw_memory);
+	bb_say("ipa: clock and SMMU\n");
+	clock_on = ipa_clock(true);
+	if (!clock_on || (lte_mode && option("modem_ipa_smmu_off"))) {
+		goto out;
+	}
+	if (!option("modem_ipa_smmu_off") && !ipa_space_on() && lte_mode) {
+		tell("mpss: ipa: DMA mapping failed\n");
+		goto out;
+	}
 	if (kmem_alloc(kernel_map, &page, PAGE_SIZE, KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
 		goto out;
 	}
@@ -2854,6 +2905,7 @@ ipa_firmware_load(void)
 		goto out;
 	}
 	tell("mpss: %u: THE IPA'S FIRMWARE IS LOADED AND STARTED (image 15, %u segments)\n", step, loaded);
+	ok = true;
 	/*
 	 * Whether TrustZone has copied the segments where the image says they run (their virtual addresses:
 	 * GSI's instruction memory at 0x1e1f000 and the microcontroller's at 0x1e81000, both in the IPA's
@@ -2919,34 +2971,31 @@ gsi_looked:
 	 * (Not on the 6T yet, run 62: Android's IPA 4.11 values, written to an IPA 3.5.1 and a GSI 1.3, hung the bus -- the
 	 * secure watchdog right after TrustZone started the firmware. ipa8=8 once they are the 6T's.)
 	 */
-#ifdef HAKIOS_ENCHILADA_IPA351
-	if (ipa_stage >= 8 && !option("modem_ipa_raw")) {
-		/* the 6T: IPA 3.5.1 (ipa8=8: its memory and hardware; 9: and this processor's data path) */
-		ipa351_memory_init();
+	if (ipa_stage >= 8 && !option("modem_ipa_raw") && ipa351_memory_init()) {
 		ipa351_hardware_init();
-		hakios_ipa_set_version(351);
-		if (ipa_stage == 8) {
-			goto data_left;
-		}
-		/* this processor's own channels and endpoints, and the IPA's tables, before the modem (hakios.ipa.c); then en1 on them */
-		if (hakios_ipa_data_setup()) {
-			hakios_cell_attach();
+		hakios_ipa_use_351();
+		if (ipa_stage >= 9 && hakios_ipa_data_setup()) {
+			lte_cell_attached = hakios_cell_attach();
+			if (lte_mode && !lte_cell_attached) {
+				hakios_ipa_data_stop(false);
+			}
 		}
 	}
-#endif
-data_left:
-	ok = true;
 out:
+	if (lte_mode && clock_on && !ok) {
+		ipa_space_off();
+		ipa_clock(false);
+	}
 	if (page != 0) {
 		kmem_free(kernel_map, page, PAGE_SIZE);
 	}
-	{
+	if (header_owned) {
 		uint8_t *gone = __DECONST(uint8_t *, header);
 
 		kfree_data(gone, header_size);
 	}
 	for (uint32_t i = 0; i < 8; i++) {
-		if (segment_file[i] != NULL) {
+		if (segment_owned[i]) {
 			uint8_t *gone = __DECONST(uint8_t *, segment_file[i]);
 
 			kfree_data(gone, segment_size[i]);
@@ -2960,8 +3009,8 @@ ipa_firmware_stop(void)
 {
 	uint64_t answer = ~0ull;
 
-	(void)scm("to shut the IPA's firmware down", SCM_PAS_SHUTDOWN, SCM_ONE_VALUE, pas_ipa, 0, 0, 0, &answer);
-	if (!leaving) {
+	if (scm("to shut the IPA's firmware down", SCM_PAS_SHUTDOWN, SCM_ONE_VALUE, pas_ipa, 0, 0, 0, &answer) == 0 &&
+	    answer == 0 && !leaving) {
 		ipa_space_off();
 		ipa_clock(false);
 	}
@@ -3991,7 +4040,7 @@ qrtr_close(struct hakios_qrtr_port *port)
 	if (outside) {
 		lck_mtx_unlock(&qrtr_calling);
 	}
-	if (qrtr_peer != 0 && glink.channel[CHANNEL_QRTR].open) {
+	if ((qrtr_peer != 0 || qrtr_hellos != 0) && glink.channel[CHANNEL_QRTR].open) {
 		qrtr_out_packet(QRTR_DEL_CLIENT, gone.words[1], qrtr_peer, QRTR_CONTROL, &gone, sizeof(gone));
 	}
 }
@@ -4008,6 +4057,8 @@ hakios_enchilada_mpss_qrtr(void)
 /* ---- the link's thread ----------------------------------------------------------------------------- */
 
 static volatile bool link_wanted, link_runs;
+static void lte_tick(void);
+static void wds_close(void);
 
 /* Everything the modem says once it runs: its SMP2P item, its queue, and from that the datagrams, handed on from here. */
 static void
@@ -4053,6 +4104,12 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
 		lck_mtx_lock(&qrtr_calling);
 		qrtr_fresh();
 		lck_mtx_unlock(&qrtr_calling);
+		if (lte_mode) {
+			lte_tick();
+		}
+	}
+	if (lte_mode) {
+		wds_close();
 	}
 	link_runs = false;
 	thread_terminate(current_thread());
@@ -5287,6 +5344,7 @@ static uint32_t ipa_modem_node, ipa_modem_port;         /* the modem's IPA servi
 static uint32_t ipa_register_node, ipa_register_port;   /* who asked for the indication */
 static bool ipa_indication_wanted, ipa_indication_sent, ipa_driver_ready, ipa_uc_ready;
 static uint16_t ipa_transaction;
+static uint64_t ipa_init_sent_us;
 
 static unsigned
 qmi_put_u32(uint8_t *at, uint8_t type, uint32_t value)
@@ -5314,13 +5372,13 @@ qmi_put_pair(uint8_t *at, uint8_t type, uint32_t first, uint32_t second)
 }
 
 /* A QMI message with only the result TLV: an answer (flags 2, the transaction echoed) or an indication (flags 4). */
-static void
+static int
 ipa_qmi_result(struct hakios_qrtr_port *from, uint32_t node, uint32_t port, uint8_t flags, uint16_t transaction, uint16_t message)
 {
 	uint8_t packet[14] = { flags, (uint8_t)transaction, (uint8_t)(transaction >> 8), (uint8_t)message, (uint8_t)(message >> 8), 7, 0,
 			       2, 4, 0, 0, 0, 0, 0 };
 
-	qrtr_send(from, node, port, packet, sizeof(packet));
+	return qrtr_send(from, node, port, packet, sizeof(packet));
 }
 
 static void
@@ -5328,9 +5386,12 @@ ipa_init_complete(void)
 {
 	/* (Linux's ipa_qmi_ready(): the modem registered for it, its DRIVER_INIT_COMPLETE came, and our INIT_DRIVER was answered) */
 	if (ipa_indication_wanted && !ipa_indication_sent && ipa_driver_ready && (ipa_uc_ready || ipa8_asked() < 9)) {
-		ipa_qmi_result(ipa_host_port, ipa_register_node, ipa_register_port, QMI_INDICATION, 0, IPA_QMI_INIT_COMPLETE);
-		ipa_indication_sent = true;
-		tell("mpss: ipa: the modem is told that the IPA is all set up (indication %#x)\n", IPA_QMI_INIT_COMPLETE);
+		ipa_indication_sent =
+		    ipa_qmi_result(ipa_host_port, ipa_register_node, ipa_register_port, QMI_INDICATION, 0, IPA_QMI_INIT_COMPLETE) == 0;
+		if (ipa_indication_sent) {
+			os_atomic_store(&lte_ipa_ready, ipa_uc_ready, release);
+			tell("mpss: ipa: the modem is told that the IPA is all set up (indication %#x)\n", IPA_QMI_INIT_COMPLETE);
+		}
 	}
 }
 
@@ -5341,14 +5402,20 @@ ipa_host_receive(__unused void *context, uint32_t node, uint32_t port, const voi
 	const uint8_t *m = data;
 	uint16_t message, transaction;
 
-	if (length < 7 || m[0] != QMI_REQUEST) {
+	if (length < 7 || m[0] != QMI_REQUEST || (size_t)(m[5] | m[6] << 8) != length - 7) {
 		return;
 	}
 	transaction = (uint16_t)(m[1] | m[2] << 8);
 	message = (uint16_t)(m[3] | m[4] << 8);
+	if (lte_mode && message != IPA_QMI_INDICATION_REGISTER && message != IPA_QMI_DRIVER_INIT_COMPLETE) {
+		/* The mainline IPA handshake exposes only these two requests. */
+		return;
+	}
 	switch (message) {
 	case IPA_QMI_INDICATION_REGISTER:
-		ipa_qmi_result(ipa_host_port, node, port, QMI_RESPONSE, transaction, message);
+		if (ipa_qmi_result(ipa_host_port, node, port, QMI_RESPONSE, transaction, message) != 0) {
+			break;
+		}
 		ipa_register_node = node;
 		ipa_register_port = port;
 		ipa_indication_wanted = true;
@@ -5356,7 +5423,9 @@ ipa_host_receive(__unused void *context, uint32_t node, uint32_t port, const voi
 		ipa_init_complete();
 		break;
 	case IPA_QMI_DRIVER_INIT_COMPLETE:
-		ipa_qmi_result(ipa_host_port, node, port, QMI_RESPONSE, transaction, message);
+		if (ipa_qmi_result(ipa_host_port, node, port, QMI_RESPONSE, transaction, message) != 0) {
+			break;
+		}
 		ipa_uc_ready = true;
 		printf("mpss: ipa: the modem says its IPA driver is up\n");
 		ipa_init_complete();
@@ -5437,7 +5506,8 @@ ipa_client_receive(__unused void *context, uint32_t node, uint32_t port, const v
 		printf(" %02x", m[i]);
 	}
 	printf("%s\n", length > 24 ? " ..." : "");
-	if (length < 7 || m[0] != QMI_RESPONSE || node != ipa_modem_node || port != ipa_modem_port) {
+	if (length < 7 || m[0] != QMI_RESPONSE || node != ipa_modem_node || port != ipa_modem_port ||
+	    (size_t)(m[5] | m[6] << 8) != length - 7 || (m[1] | m[2] << 8) != ipa_transaction) {
 		return;
 	}
 	value = qmi_tlv(m, length, 2, &size);
@@ -5460,9 +5530,12 @@ ipa_init_driver(void)
 	                                         * v4_modem_rt_index_hi 7; its log "num_indices 7"); modem_ipa_routes=N */
 	const uint32_t o = ipa_mem_offset;
 
+	ipa_init_sent_us = now_us();
 	PE_parse_boot_argn("modem_ipa_routes", &routes, sizeof(routes));
 
-	ipa_transaction = (uint16_t)(ipa_transaction + 1 == 0 ? 1 : ipa_transaction + 1);
+	if (++ipa_transaction == 0) {
+		ipa_transaction = 1;
+	}
 	packet[0] = QMI_REQUEST;
 	packet[1] = (uint8_t)ipa_transaction;
 	packet[2] = (uint8_t)(ipa_transaction >> 8);
@@ -5534,7 +5607,7 @@ layout_put:
 	if (qrtr_send(ipa_client_port, ipa_modem_node, ipa_modem_port, packet, at) != 0) {
 		printf("mpss: ipa: INIT_DRIVER not sent\n");
 	}
-	if (!option("modem_ipa_no_probe")) {
+	if (!lte_mode && !option("modem_ipa_no_probe")) {
 		/*
 		 * A probe: a request of a message the service has no handler for. A QMI service answers it with an
 		 * error (invalid message id) at once -- or, if the modem's IPA driver is stuck before its service's
@@ -5555,13 +5628,14 @@ ipa_client_server(__unused void *context, bool arrived, uint32_t service, __unus
 	if (service != IPA_QMI_SERVICE || instance != 2) {
 		return;
 	}
-	if (arrived) {
+	if (arrived && ipa_modem_port == 0) {
 		ipa_modem_node = node;
 		ipa_modem_port = port;
 		ipa_init_driver();
-	} else {
+	} else if (!arrived && node == ipa_modem_node && port == ipa_modem_port) {
 		ipa_modem_node = ipa_modem_port = 0;
-		ipa_driver_ready = ipa_indication_sent = ipa_indication_wanted = false;
+		ipa_driver_ready = ipa_indication_sent = ipa_indication_wanted = ipa_uc_ready = false;
+		os_atomic_store(&lte_ipa_ready, false, release);
 	}
 }
 
@@ -5570,19 +5644,20 @@ ipa_qmi_start(void)
 {
 	/* 6T: off unless modem_ipa_qmi=1. No IPA is brought up here; run 26: told of an IPA, the modem set up its GSI
 	 * channels and gave up ("Failed to initialize GSI channel: CHID 1 errval 5"). Linux without ipa.ko runs it fine. */
-	if ((!option("modem_ipa_qmi") && ipa8_asked() < 9) || option("modem_no_ipa_qmi")) {
+	if ((!option("modem_ipa_qmi") && ipa8_asked() < 9) || option("modem_no_ipa_qmi") ||
+	    (lte_mode && !hakios_ipa_data_ready())) {
 		return false;
 	}
 	if (ipa_host_port == NULL) {
 		ipa_host_port = qrtr_open(ipa_host_receive, NULL, NULL);
 	}
+	ipa_driver_ready = ipa_indication_sent = ipa_indication_wanted = ipa_uc_ready = false;
 	if (ipa_client_port == NULL) {
 		ipa_client_port = qrtr_open(ipa_client_receive, ipa_client_server, NULL);
 		if (ipa_client_port != NULL) {
 			qrtr_lookup(ipa_client_port, IPA_QMI_SERVICE, 1, 2);
 		}
 	}
-	ipa_driver_ready = ipa_indication_sent = ipa_indication_wanted = ipa_uc_ready = false;
 	return ipa_host_port != NULL && ipa_client_port != NULL;
 }
 
@@ -5598,6 +5673,7 @@ ipa_qmi_stop(void)
 		ipa_client_port = NULL;
 	}
 	ipa_modem_node = ipa_modem_port = 0;
+	os_atomic_store(&lte_ipa_ready, false, release);
 }
 
 /* ---- step 8: GLINK's queues, looked at -------------------------------------------------------------- */
@@ -5959,6 +6035,10 @@ wlfw_stop(void)
 static bool
 step_wlfw(void)
 {
+	if (lte_mode) {
+		printf("mpss: %u: the WLFW exchange is left to ath10k (wifi=1)\n", step);
+		return true;
+	}
 	printf("mpss: %u: THE WLFW EXCHANGE IS NOT BUILT IN: ath10k's message descriptions were not there when this kernel was "
 	    "built (tools/mk-wlfw10.sh, then build again)\n", step);
 	return false;
@@ -6139,7 +6219,7 @@ step_wlfw(void)
 	static struct wlfw_cap_resp_msg_v01 cap_reply;
 
 	/* (with wifi=1 ath10k's own qmi.c makes this exchange, once the link is up: two at once would fight) */
-	if (option("wifi")) {
+	if (lte_mode || option("wifi")) {
 		printf("mpss: %u: the WLFW exchange is left to ath10k (wifi=1)\n", step);
 		return true;
 	}
@@ -6337,11 +6417,12 @@ step_wlfw(void)
 
 static struct hakios_nas_client nas;
 static bool nas_opened;
+static volatile bool nas_wanted, nas_runs;
 static struct hakios_qrtr_port *dms_port;
 static uint32_t dms_node, dms_port_number;      /* where DMS is; 0: not seen */
-static volatile uint32_t dms_answers;
-static volatile uint32_t dms_result, dms_error;
-static uint16_t dms_transaction;
+static uint32_t dms_expected;
+static uint64_t dms_reply;
+static uint16_t dms_transaction, dms_error;
 static int cellular_up, cellular_registered, cellular_bars, cellular_dbm, cellular_radio;
 static char cellular_operator[40];               /* "MCC MNC name" of the serving network; "" when none */
 static char cellular_ip[20], cellular_gateway[20], cellular_dns[44];  /* the data session's addresses; "" until it is up */
@@ -6350,6 +6431,8 @@ static uint32_t nas_polls, nas_changes;
 static int cellular_mcc, cellular_tz_quarters = -128, cellular_dst;   /* -128: no time zone told */
 
 SYSCTL_DECL(_kern_hakios);
+SYSCTL_INT(_kern_hakios, OID_AUTO, lte_enabled, CTLFLAG_RD | CTLFLAG_LOCKED, &lte_mode, 0,
+    "SDM845 LTE data requested at boot");
 SYSCTL_INT(_kern_hakios, OID_AUTO, cellular845_up, CTLFLAG_RD | CTLFLAG_LOCKED, &cellular_up, 0,
     "the modem runs and its network access service answers");
 SYSCTL_INT(_kern_hakios, OID_AUTO, cellular845_registered, CTLFLAG_RD | CTLFLAG_LOCKED, &cellular_registered, 0,
@@ -6381,6 +6464,7 @@ radio_name(uint8_t radio)
 
 static void wds_advance(void);
 static volatile bool wds_registered;      /* NAS says the modem is registered (set by nas_changed) */
+static bool wds_packet_attached;
 static void probe_dump(const char *who, const uint8_t *m, size_t length);
 
 /* From the link's thread, when what NAS says has changed. */
@@ -6388,6 +6472,9 @@ static void
 nas_changed(__unused void *context, const struct hakios_nas_state *state)
 {
 	nas_changes++;
+	if (lte_mode) {
+		cellular_up = nas.connected;
+	}
 	cellular_registered = state->registered;
 	{
 		/* the name the status bar shows: Taiwan's networks by their codes, as an iPhone's carrier bundles name them */
@@ -6412,6 +6499,7 @@ nas_changed(__unused void *context, const struct hakios_nas_state *state)
 	cellular_dbm = state->has_signal ? state->dbm : 0;
 	cellular_radio = state->has_signal ? state->radio_interface : 0;
 	wds_registered = state->registered;
+	wds_packet_attached = state->packet_attached;
 	wds_advance();          /* bind once, start the session once registered, retry if refused */
 	tell("mpss: nas: %s%s%s (%u-%u); signal %s%d dBm (%s): %u bars; time zone %s%d/4 h (DST %u)\n",
 	    state->registered ? "REGISTERED WITH A NETWORK" : "not registered",
@@ -6422,23 +6510,22 @@ nas_changed(__unused void *context, const struct hakios_nas_state *state)
 
 /* A datagram for our DMS port: the answer to our one question. From the link's thread. */
 static void
-dms_receive(__unused void *context, __unused uint32_t node, __unused uint32_t port, const void *data, size_t length)
+dms_receive(__unused void *context, uint32_t node, uint32_t port, const void *data, size_t length)
 {
 	const uint8_t *m = data;
-	uint32_t result = ~0u, error = ~0u;
+	uint16_t size;
 
-	if (length < 7 || m[0] != 2) {
+	if (node != dms_node || port != dms_port_number || !lte_qmi_header(m, length, QMI_RESPONSE)) {
 		return;
 	}
-	for (size_t at = 7; at + 3 <= length;) {
-		uint16_t size = (uint16_t)(m[at + 1] | m[at + 2] << 8);
+	uint32_t token = (uint32_t)lte_le16(m + 1) << 16 | lte_le16(m + 3);
+	const uint8_t *answer = lte_qmi_field(m, length, 2, &size);
 
-		if (m[at] == 2 && size == 4 && at + 7 <= length) {
-			result = (uint32_t)(m[at + 3] | m[at + 4] << 8);
-			error = (uint32_t)(m[at + 5] | m[at + 6] << 8);
-		}
-		at += 3 + size;
+	if (token != os_atomic_load(&dms_expected, acquire) || answer == NULL || size != 4) {
+		return;
 	}
+	uint16_t result = lte_le16(answer), error = lte_le16(answer + 2);
+
 	printf("mpss: dms: < message %#x, transaction %u: result %u, error %u\n", m[3] | m[4] << 8, m[1] | m[2] << 8, result, error);
 	if ((m[3] | m[4] << 8) == DMS_GET_OPERATING_MODE) {
 		/* the mode (TLV 1: 0 online, 1 low power, 3 offline, 6 persistent low power, 7 mode-only low power), why offline (TLV 0x10,
@@ -6465,9 +6552,7 @@ dms_receive(__unused void *context, __unused uint32_t node, __unused uint32_t po
 		tell("mpss: dms: THE MODEM'S OPERATING MODE IS %u (%s); offline reason %#x%s; hardware restricted %u\n", mode,
 		    mode < sizeof(modes) / sizeof(modes[0]) ? modes[mode] : "?", reason, reason == ~0u ? " (not told)" : "", restricted);
 	}
-	dms_result = result;
-	dms_error = error;
-	dms_answers++;
+	os_atomic_store(&dms_reply, (uint64_t)token << 32 | (uint32_t)result << 16 | error, release);
 }
 
 static void
@@ -6485,54 +6570,56 @@ dms_server(__unused void *context, bool arrived, uint32_t service, __unused uint
 	}
 }
 
-/* DMS, once it is there, asked to put the modem online, and its answer waited for. */
+static uint64_t
+dms_wait(uint8_t *request, size_t length, unsigned timeout_ms)
+{
+	if (dms_port == NULL || dms_port_number == 0 || (nas_runs && !nas_wanted)) {
+		return UINT64_MAX;
+	}
+	if (++dms_transaction == 0) {
+		dms_transaction++;
+	}
+	uint32_t token = (uint32_t)dms_transaction << 16 | lte_le16(request + 3);
+
+	request[1] = (uint8_t)dms_transaction;
+	request[2] = (uint8_t)(dms_transaction >> 8);
+	os_atomic_store(&dms_reply, 0, relaxed);
+	os_atomic_store(&dms_expected, token, release);
+	if (qrtr_send(dms_port, dms_node, dms_port_number, request, length) == 0) {
+		for (unsigned ms = 0; ms < timeout_ms && (!nas_runs || nas_wanted); ms++) {
+			uint64_t reply = os_atomic_load(&dms_reply, acquire);
+
+			if (reply >> 32 == token) {
+				return reply;
+			}
+			sleep_ms(1);
+		}
+	}
+	return UINT64_MAX;
+}
+
+/* A delayed Get Operating Mode reply cannot acknowledge a subsequent Set. */
 static bool
 dms_set_mode(uint32_t mode)
 {
-	uint8_t request[11] = { 0, 0, 0, DMS_SET_OPERATING_MODE & 0xff, DMS_SET_OPERATING_MODE >> 8, 4, 0, 1, 1, 0, (uint8_t)mode };
-	uint32_t before;
-	int error;
+	uint8_t question[] = { QMI_REQUEST, 0, 0, DMS_GET_OPERATING_MODE & 0xff, DMS_GET_OPERATING_MODE >> 8, 0, 0 };
+	uint8_t request[] = { QMI_REQUEST, 0, 0, DMS_SET_OPERATING_MODE & 0xff, DMS_SET_OPERATING_MODE >> 8, 4, 0, 1, 1, 0, (uint8_t)mode };
 
-	if (dms_port == NULL || dms_port_number == 0) {
-		return false;
-	}
-	{
-		/* first, what mode the modem is in and why (the answer is said by dms_receive()) */
-		uint8_t question[7] = { 0, 0, 0, DMS_GET_OPERATING_MODE & 0xff, DMS_GET_OPERATING_MODE >> 8, 0, 0 };
-
-		dms_transaction = (uint16_t)(dms_transaction + 1 == 0 ? 1 : dms_transaction + 1);
-		question[1] = (uint8_t)dms_transaction;
-		question[2] = (uint8_t)(dms_transaction >> 8);
-		before = dms_answers;
-		if (qrtr_send(dms_port, dms_node, dms_port_number, question, sizeof(question)) == 0) {
-			for (unsigned ms = 0; ms < 3000 && dms_answers == before; ms++) {
-				sleep_ms(1);
-			}
-		}
-	}
-	dms_transaction = (uint16_t)(dms_transaction + 1 == 0 ? 1 : dms_transaction + 1);
-	request[1] = (uint8_t)dms_transaction;
-	request[2] = (uint8_t)(dms_transaction >> 8);
-	before = dms_answers;
-	printf("mpss: %u: about to ask DMS (node %u port %u) for operating mode %u (0 online, 1 low power): message %#x\n", step, dms_node,
-	    dms_port_number, mode, DMS_SET_OPERATING_MODE);
+	(void)dms_wait(question, sizeof(question), 3000);
 	snprintf(last_write, sizeof(last_write), "step %u asked the modem to go online", step);
 	hold();
-	error = qrtr_send(dms_port, dms_node, dms_port_number, request, sizeof(request));
-	if (error != 0) {
-		printf("mpss: %u: NOT SENT (%d)\n", step, error);
+	uint64_t reply = dms_wait(request, sizeof(request), 5000);
+
+	dms_error = (uint16_t)reply;
+	if (reply == UINT64_MAX) {
+		tell("mpss: LTE: no matching DMS reply for mode %u\n", mode);
 		return false;
 	}
-	for (unsigned ms = 0; ms < 5000 && dms_answers == before; ms++) {
-		sleep_ms(1);
-	}
-	if (dms_answers == before) {
-		printf("mpss: %u: DMS DOES NOT ANSWER within 5 s\n", step);
-		return false;
-	}
-	tell("mpss: %u: mode %u: %s (result %u, error %u)\n", step, mode, dms_result == 0 ? "THE MODEM AGREES" : "THE MODEM REFUSES",
-	    dms_result, dms_error);
-	return dms_result == 0;
+	uint16_t result = (uint16_t)(reply >> 16);
+
+	tell("mpss: %u: mode %u: %s (result %u, error %u)\n", step, mode, result == 0 ? "THE MODEM AGREES" : "THE MODEM REFUSES",
+	    result, dms_error);
+	return result == 0 && dms_error == 0;
 }
 
 /*
@@ -6567,6 +6654,8 @@ dms_online(void)
 static bool keep;                       /* (defined below: the DSP and the link stay up with modem=1) */
 #define QMI_WDS                 0x01
 #define WDS_START_NETWORK_INTERFACE 0x0020
+#define WDS_STOP_NETWORK_INTERFACE  0x0021
+#define WDS_PACKET_SERVICE_STATUS   0x0022
 #define WDS_GET_CURRENT_SETTINGS 0x002d
 #define WDS_BIND_MUX_DATA_PORT  0x00a2
 #define WDS_SET_IP_FAMILY       0x004d
@@ -6593,6 +6682,13 @@ static unsigned wds_refusals;          /* data sessions refused other than for w
 static uint64_t wds_last_try;           /* when the bind or the session was last sent, for the retry */
 static uint32_t wds_handle;
 static void wds_send_start(void);
+static uint64_t lte_dpm_at, lte_wda_at;
+static uint16_t lte_wds_next, lte_wds_pending, lte_wds_transaction;
+static uint16_t lte_dpm_transaction, lte_wda_transaction;
+static uint64_t lte_wds_due;
+static unsigned lte_settings_failures;
+static uint32_t lte_subscription;
+#define LTE_SETUP_RETRY_US 5000000ull
 
 /*
  * Before the session, the modem is told where its data goes and how it is framed, in the order
@@ -6799,13 +6895,21 @@ wda_send_format(void)
 		return;
 	}
 	wda_sent = true;
+	lte_wda_at = now_us();
+	if (lte_mode) {
+		if (++lte_wda_transaction == 0) {
+			++lte_wda_transaction;
+		}
+		request[1] = (uint8_t)lte_wda_transaction;
+		request[2] = (uint8_t)(lte_wda_transaction >> 8);
+	}
 	request[5] = sizeof(request) - 7;
 	tell("mpss: wda: about to set the data format of the embedded port: raw IP in QMAP, no checksum offload\n");
 	qrtr_send(wda_port, wda_node, wda_port_number, request, sizeof(request));
 }
 
 static void
-wda_receive(__unused void *context, __unused uint32_t node, __unused uint32_t port, const void *data, size_t length)
+wda_receive(__unused void *context, uint32_t node, uint32_t port, const void *data, size_t length)
 {
 	const uint8_t *m = data;
 	uint16_t size = 0;
@@ -6813,6 +6917,10 @@ wda_receive(__unused void *context, __unused uint32_t node, __unused uint32_t po
 	uint32_t result = ~0u, error = ~0u, link = 0, ul = 0, dl = 0;
 
 	if (length < 7 || m[0] != 2 || (uint16_t)(m[3] | m[4] << 8) != WDA_SET_DATA_FORMAT) {
+		return;
+	}
+	if (lte_mode && (node != wda_node || port != wda_port_number || !wda_sent ||
+	    !lte_qmi_header(m, length, QMI_RESPONSE) || lte_le16(m + 1) != lte_wda_transaction)) {
 		return;
 	}
 	probe_dump("wda", m, length);
@@ -6823,10 +6931,17 @@ wda_receive(__unused void *context, __unused uint32_t node, __unused uint32_t po
 	if ((v = qmi_tlv(m, length, 0x11, &size)) != NULL && size >= 4) { link = (uint32_t)(v[0] | v[1] << 8 | v[2] << 16 | v[3] << 24); }
 	if ((v = qmi_tlv(m, length, 0x12, &size)) != NULL && size >= 4) { ul = (uint32_t)(v[0] | v[1] << 8 | v[2] << 16 | v[3] << 24); }
 	if ((v = qmi_tlv(m, length, 0x13, &size)) != NULL && size >= 4) { dl = (uint32_t)(v[0] | v[1] << 8 | v[2] << 16 | v[3] << 24); }
-	wda_set = result == 0;
+	if (lte_mode) {
+		uint16_t qmi_error = UINT16_MAX;
+		wda_set = lte_qmi_reply(m, length, lte_wda_transaction, WDA_SET_DATA_FORMAT, &qmi_error) &&
+		    lte_qmi_get_u32(m, length, 0x11) == 2 && lte_qmi_get_u32(m, length, 0x12) == 5 &&
+		    lte_qmi_get_u32(m, length, 0x13) == 5;
+	} else {
+		wda_set = result == 0;
+	}
 	wda_done = true;
 	tell("mpss: wda: THE DATA FORMAT %s: result %u error %u; link layer %u (2: raw IP), aggregation up %u down %u (5: QMAP)\n",
-	    result == 0 ? "IS SET" : "IS REFUSED", result, error, link, ul, dl);
+	    wda_set ? "IS SET" : "NOT CONFIRMED", result, error, link, ul, dl);
 	wds_advance();
 }
 
@@ -6837,19 +6952,22 @@ wda_server(__unused void *context, bool arrived, uint32_t service, __unused uint
 	if (service != QMI_WDA) {
 		return;
 	}
-	if (arrived) {
+	if (arrived && (!lte_mode || wda_port_number == 0)) {
 		wda_node = node;
 		wda_port_number = port;
-		if (dpm_done || option("modem_dpm_off")) {
+		if (!lte_mode && (dpm_done || option("modem_dpm_off"))) {
 			wda_send_format();
 		}
-	} else if (node == wda_node && port == wda_port_number) {
+	} else if (!arrived && node == wda_node && port == wda_port_number) {
 		wda_node = wda_port_number = 0;
+		if (lte_mode) {
+			wda_sent = wda_set = false;
+		}
 	}
 }
 
 static void
-dpm_receive(__unused void *context, __unused uint32_t node, __unused uint32_t port, const void *data, size_t length)
+dpm_receive(__unused void *context, uint32_t node, uint32_t port, const void *data, size_t length)
 {
 	const uint8_t *m = data;
 	uint16_t size = 0;
@@ -6859,15 +6977,52 @@ dpm_receive(__unused void *context, __unused uint32_t node, __unused uint32_t po
 	if (length < 7 || m[0] != 2 || (uint16_t)(m[3] | m[4] << 8) != DPM_OPEN_PORT) {
 		return;
 	}
+	if (lte_mode && (node != dpm_node || port != dpm_port_number || lte_dpm_at == 0 ||
+	    !lte_qmi_header(m, length, QMI_RESPONSE) || lte_le16(m + 1) != lte_dpm_transaction)) {
+		return;
+	}
 	probe_dump("dpm", m, length);
 	if ((v = qmi_tlv(m, length, 2, &size)) != NULL && size >= 4) {
 		result = (uint32_t)(v[0] | v[1] << 8);
 		error = (uint32_t)(v[2] | v[3] << 8);
 	}
-	dpm_open = result == 0;
+	if (lte_mode) {
+		uint16_t qmi_error = UINT16_MAX;
+		dpm_open = lte_qmi_reply(m, length, lte_dpm_transaction, DPM_OPEN_PORT, &qmi_error) || qmi_error == 26;
+	} else {
+		dpm_open = result == 0;
+	}
 	dpm_done = true;
 	tell("mpss: dpm: THE EMBEDDED DATA PORT %s: result %u error %u\n", dpm_open ? "IS OPEN" : "IS NOT OPENED", result, error);
-	wda_send_format();
+	if (!lte_mode) {
+		wda_send_format();
+	}
+}
+
+static void
+dpm_send_open(void)
+{
+	uint32_t to_modem, from_modem;
+	/* One hardware data port: endpoint type, interface, modem RX and modem TX. */
+	uint8_t request[27] = { QMI_REQUEST, 0x45, 0, DPM_OPEN_PORT, 0, 20, 0, 0x11, 17, 0, 1 };
+
+	if (lte_mode) {
+		if (++lte_dpm_transaction == 0) {
+			++lte_dpm_transaction;
+		}
+		request[1] = (uint8_t)lte_dpm_transaction;
+		request[2] = (uint8_t)(lte_dpm_transaction >> 8);
+	}
+	hakios_ipa_modem_endpoints(&to_modem, &from_modem);
+	const uint32_t fields[] = { DATA_ENDPOINT_EMBEDDED, DATA_ENDPOINT_INTERFACE, to_modem, from_modem };
+	for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+		for (unsigned b = 0; b < 4; b++) {
+			request[11 + 4 * i + b] = (uint8_t)(fields[i] >> (8 * b));
+		}
+	}
+	lte_dpm_at = now_us();
+	tell("mpss: dpm: opening the embedded data port, IPA TX %u RX %u\n", to_modem, from_modem);
+	qrtr_send(dpm_port, dpm_node, dpm_port_number, request, sizeof(request));
 }
 
 static void
@@ -6877,27 +7032,17 @@ dpm_server(__unused void *context, bool arrived, uint32_t service, __unused uint
 	if (service != QMI_DPM) {
 		return;
 	}
-	if (arrived) {
-		uint32_t to_modem = 2, from_modem = 16;
-		/* TLV 0x11, the hardware data ports: a one-byte count, then per port the endpoint type, the interface
-		 * number, the modem's receiving endpoint (ours that sends) and its transmitting one (ours that receives) */
-		uint8_t request[7 + 3 + 1 + 16] = { 0, 0x45, 0, DPM_OPEN_PORT & 0xff, DPM_OPEN_PORT >> 8, 20, 0, 0x11, 17, 0, 1 };
-		unsigned at = 11;
-
-		hakios_ipa_modem_endpoints(&to_modem, &from_modem);
+	if (arrived && (!lte_mode || dpm_port_number == 0)) {
 		dpm_node = node;
 		dpm_port_number = port;
-#define PUT32(x) do { request[at++] = (uint8_t)(x); request[at++] = (uint8_t)((x) >> 8); request[at++] = (uint8_t)((x) >> 16); request[at++] = (uint8_t)((x) >> 24); } while (0)
-		PUT32(DATA_ENDPOINT_EMBEDDED);
-		PUT32(DATA_ENDPOINT_INTERFACE);
-		PUT32(to_modem);
-		PUT32(from_modem);
-#undef PUT32
-		tell("mpss: dpm: about to open the embedded data port (interface %u, the modem receives on IPA endpoint %u and sends on %u)\n",
-		    DATA_ENDPOINT_INTERFACE, to_modem, from_modem);
-		qrtr_send(dpm_port, node, port, request, sizeof(request));
-	} else if (node == dpm_node && port == dpm_port_number) {
+		if (!lte_mode) {
+			dpm_send_open();
+		}
+	} else if (!arrived && node == dpm_node && port == dpm_port_number) {
 		dpm_node = dpm_port_number = 0;
+		if (lte_mode) {
+			dpm_open = wda_sent = wda_set = false;
+		}
 	}
 }
 
@@ -6907,13 +7052,177 @@ ip4_string(char *to, size_t size, uint32_t address)
 	snprintf(to, size, "%u.%u.%u.%u", address >> 24, (address >> 16) & 0xff, (address >> 8) & 0xff, address & 0xff);
 }
 
+/* LTE WDS transactions are owned by the QRTR link thread. */
 static void
-wds_receive(__unused void *context, __unused uint32_t node, __unused uint32_t port, const void *data, size_t length)
+lte_wds_link_down(void)
+{
+	if (wds_up) {
+		hakios_cell_session(false, 0, 0, 0, 0, 0, 0);
+	}
+	wds_up = false;
+	cellular_data = cellular_mtu = 0;
+	cellular_ip[0] = cellular_gateway[0] = cellular_dns[0] = 0;
+}
+
+static void
+lte_wds_send(uint16_t message, const void *payload, size_t size)
+{
+	uint8_t request[80];
+
+	if (++lte_wds_transaction == 0) {
+		lte_wds_transaction = 1;
+	}
+	request[0] = QMI_REQUEST;
+	request[1] = (uint8_t)lte_wds_transaction;
+	request[2] = (uint8_t)(lte_wds_transaction >> 8);
+	request[3] = (uint8_t)message;
+	request[4] = (uint8_t)(message >> 8);
+	request[5] = (uint8_t)size;
+	request[6] = 0;
+	if (size != 0) {
+		memcpy(request + 7, payload, size);
+	}
+	int error = qrtr_send(wds_port, wds_node, wds_port_number, request, 7 + size);
+	lte_wds_pending = error == 0 ? message : 0;
+	lte_wds_due = now_us() + (message == WDS_START_NETWORK_INTERFACE && error == 0 ? 60000000ull : LTE_SETUP_RETRY_US);
+}
+
+static void
+lte_wds_release(void)
+{
+	if (wds_handle != 0 && wds_port_number != 0) {
+		uint8_t handle[7];
+
+		qmi_put_u32(handle, 1, wds_handle);
+		lte_wds_send(WDS_STOP_NETWORK_INTERFACE, handle, sizeof(handle));
+	}
+	lte_wds_link_down();
+	qrtr_close(wds_port);
+	wds_port = NULL;
+	wds_node = wds_port_number = wds_handle = 0;
+	lte_wds_pending = 0;
+	lte_settings_failures = 0;
+	lte_wds_due = now_us() + LTE_SETUP_RETRY_US;
+}
+
+static void
+lte_wds_receive(uint32_t node, uint32_t port, const uint8_t *m, size_t length)
+{
+	uint16_t size, error = UINT16_MAX;
+
+	if (port == 0 || node != wds_node || port != wds_port_number || length < 7) {
+		return;
+	}
+	uint16_t message = lte_le16(m + 3);
+	if (message == WDS_PACKET_SERVICE_STATUS && lte_qmi_header(m, length, QMI_INDICATION)) {
+		const uint8_t *status = lte_qmi_field(m, length, 1, &size);
+
+		if (status != NULL && size >= 1 && status[0] == 1 && wds_handle != 0) {
+			lte_wds_link_down();
+			wds_handle = 0;
+			lte_wds_pending = 0;
+			lte_wds_next = WDS_START_NETWORK_INTERFACE;
+			lte_wds_due = now_us() + LTE_SETUP_RETRY_US;
+		} else if (status != NULL && size >= 2 && status[0] == 2 && status[1] != 0 && wds_handle != 0) {
+			lte_wds_pending = 0;
+			lte_wds_next = WDS_GET_CURRENT_SETTINGS;
+			lte_wds_due = 0;
+		}
+		return;
+	}
+	if (!lte_qmi_header(m, length, QMI_RESPONSE) || lte_wds_pending != message ||
+	    lte_le16(m + 1) != lte_wds_transaction) {
+		return;
+	}
+	lte_wds_pending = 0;
+	if (!lte_qmi_reply(m, length, lte_wds_transaction, message, &error)) {
+		tell("mpss: LTE: WDS message %#x failed, QMI error %u\n", message, error);
+		lte_wds_due = now_us() + LTE_SETUP_RETRY_US;
+		if (message == WDS_STOP_NETWORK_INTERFACE || (message == WDS_START_NETWORK_INTERFACE && error == 26)) {
+			/* A client with a call of unknown ownership cannot supply a reliable stop handle. */
+			lte_wds_release();
+		} else if (message == WDS_GET_CURRENT_SETTINGS && ++lte_settings_failures >= 3) {
+			lte_wds_next = WDS_STOP_NETWORK_INTERFACE;
+		}
+		return;
+	}
+	switch (message) {
+	case WDS_BIND_SUBSCRIPTION:
+		lte_wds_next = WDS_BIND_MUX_DATA_PORT;
+		break;
+	case WDS_BIND_MUX_DATA_PORT:
+		lte_wds_next = WDS_SET_IP_FAMILY;
+		break;
+	case WDS_SET_IP_FAMILY:
+		lte_wds_next = WDS_START_NETWORK_INTERFACE;
+		break;
+	case WDS_START_NETWORK_INTERFACE:
+		wds_handle = lte_qmi_get_u32(m, length, 1);
+		if (wds_handle == 0) {
+			lte_wds_release();
+			return;
+		}
+		lte_settings_failures = 0;
+		lte_wds_next = WDS_GET_CURRENT_SETTINGS;
+		break;
+	case WDS_GET_CURRENT_SETTINGS: {
+		struct lte_ipv4_settings ip;
+		char dns1[20], dns2[20];
+
+		if (!lte_qmi_ipv4(m, length, lte_wds_transaction, &ip)) {
+			tell("mpss: LTE: the modem returned no usable IPv4 settings\n");
+			if (++lte_settings_failures >= 3) {
+				lte_wds_next = WDS_STOP_NETWORK_INTERFACE;
+			}
+			return;
+		}
+		lte_settings_failures = 0;
+		ip4_string(cellular_ip, sizeof(cellular_ip), ip.address);
+		ip4_string(cellular_gateway, sizeof(cellular_gateway), ip.gateway);
+		ip4_string(dns1, sizeof(dns1), ip.dns1);
+		ip4_string(dns2, sizeof(dns2), ip.dns2);
+		snprintf(cellular_dns, sizeof(cellular_dns), "%s%s%s", ip.dns1 ? dns1 : "", ip.dns1 && ip.dns2 ? " " : "", ip.dns2 ? dns2 : "");
+		cellular_mtu = (int)ip.mtu;
+		hakios_cell_session(true, ip.address, ip.mask, ip.gateway, ip.dns1, ip.dns2, ip.mtu);
+		wds_up = true;
+		cellular_data = 1;
+		lte_wds_next = WDS_PACKET_SERVICE_STATUS;
+		lte_wds_due = now_us() + 15000000ull;
+		tell("mpss: LTE: IPv4 bearer ready on en1\n");
+		return;
+	}
+	case WDS_PACKET_SERVICE_STATUS: {
+		/* Stop serving the old DHCP lease when the carrier drops the context. */
+		const uint8_t *status = lte_qmi_field(m, length, 1, &size);
+
+		if (status != NULL && size == 1 && status[0] == 1) {
+			lte_wds_link_down();
+			wds_handle = 0;
+			lte_wds_next = WDS_START_NETWORK_INTERFACE;
+		}
+		lte_wds_due = now_us() + 15000000ull;
+		return;
+	}
+	case WDS_STOP_NETWORK_INTERFACE:
+		lte_wds_link_down();
+		wds_handle = 0;
+		lte_wds_next = WDS_START_NETWORK_INTERFACE;
+		return;
+	}
+	lte_wds_due = 0;
+}
+
+static void
+wds_receive(__unused void *context, uint32_t node, uint32_t port, const void *data, size_t length)
 {
 	const uint8_t *m = data;
 	uint16_t size = 0, message;
 	const uint8_t *v;
 
+	if (lte_mode) {
+		lte_wds_receive(node, port, m, length);
+		return;
+	}
 	if (length < 7) {
 		return;
 	}
@@ -7029,13 +7338,23 @@ wds_server(__unused void *context, bool arrived, uint32_t service, __unused uint
 	if (service != QMI_WDS) {
 		return;
 	}
-	if (arrived) {
+	if (arrived && (!lte_mode || wds_port_number == 0)) {
 		wds_node = node;
 		wds_port_number = port;
-		wds_send_subscription(true);
-		wds_send_subscription(false);
-	} else if (node == wds_node && port == wds_port_number) {
+		if (lte_mode) {
+			lte_subscription = 0;
+			PE_parse_boot_argn("modem_wds_sub", &lte_subscription, sizeof(lte_subscription));
+			lte_wds_next = lte_subscription == 1 || lte_subscription == 2 ? WDS_BIND_SUBSCRIPTION : WDS_BIND_MUX_DATA_PORT;
+		} else {
+			wds_send_subscription(true);
+			wds_send_subscription(false);
+		}
+	} else if (!arrived && node == wds_node && port == wds_port_number) {
 		wds_node = wds_port_number = 0;
+		if (lte_mode) {
+			lte_wds_link_down();
+			wds_handle = lte_wds_pending = 0;
+		}
 	}
 }
 
@@ -7056,7 +7375,7 @@ wds_open(void)
 		}
 	}
 	/* (DSD with our WDS, and in modem_native_pdp=1 without it: dsd_write() below is what turns the modem's data on) */
-	if (dsd_port == NULL && (wds_port != NULL || option("modem_native_pdp"))) {
+	if (!lte_mode && dsd_port == NULL && (wds_port != NULL || option("modem_native_pdp"))) {
 		dsd_port = qrtr_open(dsd_receive, dsd_server, NULL);
 		if (dsd_port != NULL) {
 			qrtr_lookup(dsd_port, QMI_DSD, 0, 0);
@@ -7091,7 +7410,7 @@ wds_advance(void)
 		0x10, 8, 0, DATA_ENDPOINT_EMBEDDED, 0, 0, 0, DATA_ENDPOINT_INTERFACE, 0, 0, 0,
 		0x11, 1, 0, DATA_MUX };
 
-	if (wds_port == NULL || wds_port_number == 0 || wds_up) {
+	if (lte_mode || wds_port == NULL || wds_port_number == 0 || wds_up) {
 		return;
 	}
 	if (data_setup_began == 0) {
@@ -7155,8 +7474,123 @@ wds_send_start(void)
 }
 
 static void
+lte_tick(void)
+{
+	uint64_t now = now_us();
+
+	if (!os_atomic_load(&lte_ipa_ready, acquire)) {
+		if (!ipa_driver_ready && ipa_modem_port != 0 && now - ipa_init_sent_us >= LTE_SETUP_RETRY_US) {
+			ipa_init_driver();
+		}
+		ipa_init_complete();
+	}
+	if (!os_atomic_load(&lte_ipa_ready, acquire) || !os_atomic_load(&lte_wds_wanted, acquire) ||
+	    !hakios_ipa_data_ready()) {
+		if (wds_port != NULL || dpm_port != NULL || wda_port != NULL) {
+			wds_close();
+		}
+		return;
+	}
+	if (wds_port != NULL || now >= lte_wds_due) {
+		wds_open();
+	}
+	if (!dpm_open || !wda_set) {
+		if (wds_handle != 0 || lte_wds_pending != 0) {
+			lte_wds_release();
+		}
+		if (!dpm_open) {
+			if (dpm_port_number != 0 && now - lte_dpm_at >= LTE_SETUP_RETRY_US) {
+				dpm_send_open();
+			}
+		} else if (wda_port_number != 0 && now - lte_wda_at >= LTE_SETUP_RETRY_US) {
+			wda_sent = false;
+			wda_send_format();
+		}
+		return;
+	}
+	if (wds_port_number == 0 || now < lte_wds_due) {
+		return;
+	}
+	if (lte_wds_pending == WDS_START_NETWORK_INTERFACE || lte_wds_pending == WDS_STOP_NETWORK_INTERFACE) {
+		tell("mpss: LTE: WDS session request timed out; releasing the client\n");
+		lte_wds_release();
+		return;
+	}
+	if (lte_wds_pending == WDS_GET_CURRENT_SETTINGS && ++lte_settings_failures >= 3) {
+		lte_wds_next = WDS_STOP_NETWORK_INTERFACE;
+	}
+	if (lte_wds_pending == WDS_PACKET_SERVICE_STATUS) {
+		lte_wds_link_down();
+		lte_wds_next = WDS_STOP_NETWORK_INTERFACE;
+	}
+	switch (lte_wds_next) {
+	case WDS_BIND_SUBSCRIPTION: {
+		uint8_t sub[7];
+
+		qmi_put_u32(sub, 1, lte_subscription);
+		lte_wds_send(lte_wds_next, sub, sizeof(sub));
+		break;
+	}
+	case WDS_BIND_MUX_DATA_PORT: {
+		const uint8_t bind[] = { 0x10, 8, 0, DATA_ENDPOINT_EMBEDDED, 0, 0, 0, DATA_ENDPOINT_INTERFACE, 0, 0, 0,
+			0x11, 1, 0, DATA_MUX };
+
+		lte_wds_send(lte_wds_next, bind, sizeof(bind));
+		break;
+	}
+	case WDS_SET_IP_FAMILY: {
+		const uint8_t family[] = { 1, 1, 0, 4 };
+
+		lte_wds_send(lte_wds_next, family, sizeof(family));
+		break;
+	}
+	case WDS_START_NETWORK_INTERFACE: {
+		uint8_t request[4 + 3 + 63] = { 0x19, 1, 0, 4 };
+		char apn[64] = { 0 };
+		size_t used = 4;
+
+		if (!wds_registered || !wds_packet_attached) {
+			return;
+		}
+		if (PE_parse_boot_argn("modem_apn", apn, sizeof(apn)) && apn[0] != 0) {
+			apn[sizeof(apn) - 1] = 0;
+			size_t n = strlen(apn);
+			request[used++] = 0x14;
+			request[used++] = (uint8_t)n;
+			request[used++] = 0;
+			memcpy(request + used, apn, n);
+			used += n;
+		}
+		tell("mpss: LTE: starting a packet data session (%s APN)\n", used > 4 ? "explicit" : "modem's default");
+		lte_wds_send(lte_wds_next, request, used);
+		break;
+	}
+	case WDS_GET_CURRENT_SETTINGS: {
+		uint8_t wanted[7];
+
+		qmi_put_u32(wanted, 0x10, 0xa310);     /* DNS, IPv4 address, gateway, MTU and family */
+		lte_wds_send(lte_wds_next, wanted, sizeof(wanted));
+		break;
+	}
+	case WDS_PACKET_SERVICE_STATUS:
+		lte_wds_send(lte_wds_next, NULL, 0);
+		break;
+	case WDS_STOP_NETWORK_INTERFACE: {
+		uint8_t handle[7];
+
+		qmi_put_u32(handle, 1, wds_handle);
+		lte_wds_send(lte_wds_next, handle, sizeof(handle));
+		break;
+	}
+	}
+}
+
+static void
 wds_close(void)
 {
+	if (lte_mode) {
+		lte_wds_release();
+	}
 	if (dsd_port != NULL) {
 		qrtr_close(dsd_port);
 		dsd_port = NULL;
@@ -7178,7 +7612,10 @@ wds_close(void)
 	dpm_done = dpm_open = wda_sent = wda_done = false;
 	data_setup_began = 0;
 	wds_started = wds_up = wds_bound = wda_set = false;
-	wds_bind_sent = wds_start_pending = wds_registered = false;
+	wds_bind_sent = wds_start_pending = false;
+	if (!lte_mode) {
+		wds_registered = false;
+	}
 	wds_last_try = 0;
 	if (cellular_data) {
 		hakios_cell_session(false, 0, 0, 0, 0, 0, 0);
@@ -7520,7 +7957,7 @@ step_nas(void)
 		}
 	}
 	PE_parse_boot_argn("modem_nas_wait", &wait_seconds, sizeof(wait_seconds));
-	if (ipa8_asked() >= 10) {
+	if (!lte_mode && ipa8_asked() >= 10 && hakios_ipa_data_ready()) {
 		online = 1;                     /* with the IPA set up and the modem told (run 67), it may go online */
 	}
 	PE_parse_boot_argn("modem_online", &online, sizeof(online));
@@ -7531,13 +7968,17 @@ step_nas(void)
 	dms_port = qrtr_open(dms_receive, dms_server, NULL);
 	if (dms_port == NULL || qrtr_lookup(dms_port, QMI_DMS, 0, 0) != 0) {
 		printf("mpss: %u: no port for DMS\n", step);
-		return false;
+		return lte_mode;
 	}
 	if (hakios_nas_client_open(&nas, &qrtr_ops, nas_changed, NULL) != 0) {
 		printf("mpss: %u: no port for NAS\n", step);
-		return false;
+		return lte_mode;
 	}
 	nas_opened = true;
+	if (lte_mode) {
+		/* The retained worker waits for the IPA handshake before taking the modem online. */
+		return true;
+	}
 	if (!probed) {
 		sim_probe_open();
 	}
@@ -7981,17 +8422,257 @@ gnss_close(void)
 	gnss_started = false;
 }
 
-/* With modem=1: NAS asked every two seconds while the modem runs, on a thread of its own. */
-static volatile bool nas_wanted, nas_runs;
+/* Step 10 already has QRTR; SIM status must not depend on NAS registration or a data session. */
+#define SIM_RESPONSE_TIMEOUT_US 5000000ull
+#define SIM_STATUS_MAX_AGE_US 12000000ull
+#define SIM_PROVISION_RETRY_US 15000000ull
+#define SIM_PROVISION_TRIES 2
+static LCK_MTX_DECLARE(sim_monitor_lock, &mpss_lock_group);
+static struct {
+	struct hakios_qrtr_port *port;
+	struct hakios_sim_status status;
+	uint32_t peer_node, peer_port;
+	uint16_t transaction, pending_message;
+	uint64_t asked_us, checked_us, provision_at;
+	unsigned provision_tries;
+	bool active, register_when_ready;
+} sim_monitor;
 
+static const char *
+sim_state_name(enum hakios_sim_state state)
+{
+	static const char *const names[] = { "SIM status unavailable", "No SIM", "SIM error",
+		"SIM detected", "SIM locked", "SIM ready" };
+	return names[state];
+}
+
+static int
+sysctl_sim_status SYSCTL_HANDLER_ARGS
+{
+	enum hakios_sim_state state = HAKIOS_SIM_UNKNOWN;
+	bool active;
+
+	lck_mtx_lock(&sim_monitor_lock);
+	active = sim_monitor.active;
+	if (sim_monitor.checked_us != 0 && now_us() - sim_monitor.checked_us < SIM_STATUS_MAX_AGE_US) {
+		state = hakios_sim_summary(&sim_monitor.status);
+	}
+	lck_mtx_unlock(&sim_monitor_lock);
+	if (!active) {
+		return ENXIO;
+	}
+	const char *name = sim_state_name(state);
+	return SYSCTL_OUT(req, name, strlen(name) + 1);
+}
+
+SYSCTL_PROC(_kern_hakios, OID_AUTO, sim_status, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
+    sysctl_sim_status, "A", "Enchilada SIM status reported by the modem");
+
+static void
+sim_monitor_receive(__unused void *context, uint32_t node, uint32_t port, const void *data, size_t length)
+{
+	struct hakios_sim_status status;
+
+	lck_mtx_lock(&sim_monitor_lock);
+	if (sim_monitor.pending_message == 0 || node != sim_monitor.peer_node || port != sim_monitor.peer_port) {
+		lck_mtx_unlock(&sim_monitor_lock);
+		return;
+	}
+	if (sim_monitor.pending_message == HAKIOS_UIM_CHANGE_PROVISIONING_SESSION) {
+		uint16_t error = UINT16_MAX;
+		bool ok = lte_qmi_reply(data, length, sim_monitor.transaction, sim_monitor.pending_message, &error);
+
+		if (error != UINT16_MAX) {
+			sim_monitor.pending_message = 0;
+		}
+		lck_mtx_unlock(&sim_monitor_lock);
+		if (error != UINT16_MAX) {
+			tell("mpss: SIM: primary subscription %s (QMI error %u)\n", ok ? "accepted" : "refused", error);
+		}
+		return;
+	}
+	if (!hakios_uim_status_reply(data, length, sim_monitor.transaction, &status)) {
+		lck_mtx_unlock(&sim_monitor_lock);
+		return;
+	}
+	bool changed = sim_monitor.checked_us == 0 || sim_monitor.status.slot_count != status.slot_count ||
+	    sim_monitor.status.slot[0] != status.slot[0] || sim_monitor.status.slot[1] != status.slot[1];
+	enum hakios_sim_state summary = hakios_sim_summary(&status);
+
+	if (status.primary_ready && sim_monitor.provision_tries != 0) {
+		sim_monitor.register_when_ready = true;
+		sim_monitor.provision_tries = 0;
+	} else if (summary <= HAKIOS_SIM_ERROR) {
+		sim_monitor.register_when_ready = false;
+		sim_monitor.provision_tries = 0;
+	}
+	sim_monitor.status = status;
+	sim_monitor.checked_us = now_us();
+	sim_monitor.pending_message = 0;
+	lck_mtx_unlock(&sim_monitor_lock);
+	if (changed) {
+		tell("mpss: SIM: %s (%u reported slots; slot 1: %s, slot 2: %s)\n",
+		    sim_state_name(summary), status.slot_count,
+		    sim_state_name(status.slot[0]), sim_state_name(status.slot[1]));
+	}
+}
+
+static void
+sim_monitor_server(__unused void *context, bool arrived, uint32_t service, __unused uint32_t version, uint32_t instance,
+    uint32_t node, uint32_t port)
+{
+	if (service != HAKIOS_QMI_UIM_SERVICE || instance != 0 || port == 0) {
+		return;
+	}
+	lck_mtx_lock(&sim_monitor_lock);
+	bool current = node == sim_monitor.peer_node && port == sim_monitor.peer_port;
+	if (arrived != current) {
+		/* QRTR node 0 is valid on Enchilada. Use the port to mark discovery. */
+		sim_monitor.peer_node = node;
+		sim_monitor.peer_port = arrived ? port : 0;
+		sim_monitor.checked_us = 0;
+		sim_monitor.pending_message = 0;
+		sim_monitor.provision_tries = 0;
+		sim_monitor.register_when_ready = false;
+	}
+	lck_mtx_unlock(&sim_monitor_lock);
+}
+
+static void
+sim_monitor_poll(bool online)
+{
+	uint8_t request[HAKIOS_UIM_PRIMARY_REQUEST_SIZE];
+	size_t length = 0;
+	uint8_t provision_slot = 0;
+	bool register_now = false;
+
+	if (sim_monitor.port == NULL) {
+		return;
+	}
+	uint64_t now = now_us();
+	lck_mtx_lock(&sim_monitor_lock);
+	if (sim_monitor.peer_port == 0 ||
+	    (sim_monitor.pending_message != 0 && now - sim_monitor.asked_us < SIM_RESPONSE_TIMEOUT_US)) {
+		lck_mtx_unlock(&sim_monitor_lock);
+		return;
+	}
+	uint32_t node = sim_monitor.peer_node, port = sim_monitor.peer_port;
+	if (++sim_monitor.transaction == 0) {
+		sim_monitor.transaction++;
+	}
+	uint16_t transaction = sim_monitor.transaction;
+	bool fresh = sim_monitor.checked_us != 0 && now - sim_monitor.checked_us < SIM_RESPONSE_TIMEOUT_US;
+	if (online && fresh && !wds_registered && sim_monitor.provision_tries < SIM_PROVISION_TRIES &&
+	    (sim_monitor.provision_tries == 0 || now - sim_monitor.provision_at >= SIM_PROVISION_RETRY_US)) {
+		length = hakios_uim_primary_request(request, transaction, &sim_monitor.status);
+	}
+	if (length != 0) {
+		provision_slot = sim_monitor.status.provision_slot;
+		sim_monitor.pending_message = HAKIOS_UIM_CHANGE_PROVISIONING_SESSION;
+		sim_monitor.provision_tries++;
+		sim_monitor.provision_at = now;
+	} else {
+		const uint8_t query[] = { QMI_REQUEST, (uint8_t)transaction, (uint8_t)(transaction >> 8), HAKIOS_UIM_GET_CARD_STATUS, 0, 0, 0 };
+
+		memcpy(request, query, sizeof(query));
+		length = sizeof(query);
+		sim_monitor.pending_message = HAKIOS_UIM_GET_CARD_STATUS;
+	}
+	if (online && nas.connected && fresh && sim_monitor.status.primary_ready && sim_monitor.register_when_ready) {
+		register_now = !wds_registered;
+		sim_monitor.register_when_ready = false;
+	}
+	sim_monitor.asked_us = now;
+	lck_mtx_unlock(&sim_monitor_lock);
+
+	if (provision_slot != 0) {
+		tell("mpss: SIM: selecting the primary subscription in slot %u\n", provision_slot);
+	}
+	if (qrtr_send(sim_monitor.port, node, port, request, length) != 0) {
+		lck_mtx_lock(&sim_monitor_lock);
+		if (sim_monitor.transaction == transaction) {
+			sim_monitor.pending_message = 0;
+		}
+		lck_mtx_unlock(&sim_monitor_lock);
+	}
+	if (register_now) {
+		int error = hakios_nas_client_register(&nas);
+
+		tell("mpss: SIM: primary subscription ready, automatic registration request %s\n", error == 0 ? "sent" : "deferred");
+		if (error != 0) {
+			lck_mtx_lock(&sim_monitor_lock);
+			sim_monitor.register_when_ready = true;
+			lck_mtx_unlock(&sim_monitor_lock);
+		}
+	}
+}
+
+/* The existing modem worker owns this port. QRTR callbacks never wait for sends. */
+static void
+sim_monitor_open(void)
+{
+	sim_monitor.port = qrtr_open(sim_monitor_receive, sim_monitor_server, NULL);
+	if (sim_monitor.port == NULL || qrtr_lookup(sim_monitor.port, HAKIOS_QMI_UIM_SERVICE, 0, 0) != 0) {
+		qrtr_close(sim_monitor.port);
+		sim_monitor.port = NULL;
+		tell("mpss: SIM: no QRTR client port\n");
+		return;
+	}
+	lck_mtx_lock(&sim_monitor_lock);
+	sim_monitor.active = true;
+	lck_mtx_unlock(&sim_monitor_lock);
+	tell("mpss: SIM: polling card status on QRTR\n");
+}
+
+static void
+sim_monitor_close(void)
+{
+	qrtr_close(sim_monitor.port);
+	sim_monitor.port = NULL;
+	lck_mtx_lock(&sim_monitor_lock);
+	sim_monitor.active = false;
+	sim_monitor.pending_message = 0;
+	sim_monitor.peer_port = 0;
+	sim_monitor.checked_us = 0;
+	lck_mtx_unlock(&sim_monitor_lock);
+}
+
+/* Poll SIM status and, when the later modem steps ran, NAS and GNSS. */
 static void
 nas_thread(__unused void *parameter, __unused wait_result_t result)
 {
 	unsigned rounds = 0;
+	uint64_t last_online_try = 0;
+	bool online = false;
 
+	if (nas_wanted && !option("modem_sim_probe_off")) {
+		sim_monitor_open();
+	}
 	while (nas_wanted) {
+		sim_monitor_poll(lte_mode && online && os_atomic_load(&lte_ipa_ready, acquire));
 		if (nas_opened && nas.connected) {
 			nas_polls += hakios_nas_client_poll(&nas) == 0;
+		}
+		if (step < STEPS) {
+			/* The normal Wi-Fi/QRTR boot hasn't enabled NAS or the legacy GNSS client. */
+			sleep_ms(2000);
+			continue;
+		}
+		if (lte_mode) {
+			bool ready = nas_opened && dms_port_number != 0 && os_atomic_load(&lte_ipa_ready, acquire);
+
+			if (!ready && online) {
+				online = false;
+				os_atomic_store(&lte_wds_wanted, false, release);
+			}
+			if (ready && !online && option_default_on("modem_online") && now_us() - last_online_try >= 5000000ull) {
+				last_online_try = now_us();
+				online = dms_online();
+				os_atomic_store(&lte_wds_wanted, online, release);
+				if (online) {
+					tell("mpss: LTE: modem online, waiting for packet-network attachment\n");
+				}
+			}
 		}
 		if (++rounds % 60 == 1) {
 			wlfw_rails_line(nas.state.registered ? "registered, now" : "not registered, now");     /* (every two minutes) */
@@ -8011,6 +8692,7 @@ nas_thread(__unused void *parameter, __unused wait_result_t result)
 			sleep_ms(100);
 		}
 	}
+	sim_monitor_close();
 	nas_runs = false;
 	thread_terminate(current_thread());
 }
@@ -8020,7 +8702,9 @@ nas_start(void)
 {
 	thread_t thread;
 
-	gnss_open();
+	if (step == STEPS) {
+		gnss_open();
+	}
 	nas_wanted = nas_runs = true;
 	if (kernel_thread_start(nas_thread, NULL, &thread) != KERN_SUCCESS) {
 		nas_wanted = nas_runs = false;
@@ -8042,6 +8726,7 @@ nas_stop(void)
 			sleep_ms(1);
 		}
 	}
+	os_atomic_store(&lte_wds_wanted, false, release);
 	gnss_close();
 	if (nas_opened) {
 		hakios_nas_client_close(&nas);
@@ -8465,7 +9150,7 @@ step_mba(void)
 		uint32_t stage = 0;
 
 		PE_parse_boot_argn("ipa8", &stage, sizeof(stage));
-		if (stage >= 6 && !ipa_loaded) {
+		if (stage >= 6 && !ipa_loaded && ipa_stage == 0) {
 			ipa_stage = stage == 7 ? 4 : stage >= 8 ? stage : 1;     /* (8, 9: also the 3.5.1 memory, hardware, data path) */
 			ipa_loaded = ipa_firmware_load();
 			if (ipa_loaded) {
@@ -9236,6 +9921,10 @@ steps_over(uint32_t done)
 		printf("mpss: THE MODEM STAYS ON while the system runs%s\n", link_runs ? ", and the link with it" : "");
 	} else if (dsp_started) {
 		dsp_shutdown("the steps are over");
+	} else if (lte_mode && ipa_loaded) {
+		hakios_ipa_data_stop(false);
+		ipa_firmware_stop();
+		ipa_loaded = false;
 	}
 	lck_mtx_unlock(&dsp_lock);
 }
@@ -9323,13 +10012,18 @@ steps_thread(__unused void *parameter, __unused wait_result_t result)
 		printf("mpss: no root file system within a minute: the steps are not performed\n");
 	} else {
 		run_steps();
-		/* (kept up past NAS's step: its questions go on every two seconds, as with modem=1) */
-		if (keep && step >= 12 && nas_opened && nas.connected) {
+		/* Keep the SIM monitor available on the usual step-10 boot as well as late modem tests. */
+		if (keep && step >= 12 && nas_opened && (lte_mode || nas.connected)) {
 			tell("mpss: the modem stays up with NAS asked every two seconds: %s, %u bars (%d dBm, %s)\n",
 			    nas.state.registered ? "REGISTERED" : "not registered", nas.state.bars, nas.state.has_signal ? nas.state.dbm : 0,
 			    radio_name(nas.state.radio_interface));
 			nas_start();
-			tel_start();
+			if (!lte_mode) {
+				tel_start();
+			}
+		} else if (keep && step == last_step && step >= 10 && !option("modem_sim_probe_off") &&
+		    !option("modem_return")) {
+			nas_start();
 		}
 	}
 	if (option("modem_return")) {
@@ -9359,7 +10053,9 @@ whole_thread(__unused void *parameter, __unused wait_result_t result)
 		    services, nas.connected ? "there" : "NOT THERE", nas.state.registered ? "REGISTERED" : "not registered", nas.state.bars,
 		    nas.state.has_signal ? nas.state.dbm : 0, radio_name(nas.state.radio_interface));
 		nas_start();
-		tel_start();
+		if (!lte_mode) {
+			tel_start();
+		}
 	} else {
 		tell("mpss: THE MODEM DID NOT COME UP: step %u failed (%s); see the kernel's own log for the steps\n", step + 1,
 		    last_write);
@@ -9414,17 +10110,25 @@ hakios_enchilada_mpss_init(void)
 {
 	uint32_t on = 0;
 	thread_t thread;
+	bool lte_boot = enchilada_switch_on("enchilada_lte");
+	bool board_modem = lte_boot || enchilada_switch_on("enchilada_modem");
 
+	lte_mode = lte_boot && !option("modem_data_off") && !option("modem_native_pdp") &&
+	    !option("modem_no_ipa_qmi") && !option("modem_ipa_data_off") && !option("modem_dpm_off") && !option("modem_wda_off");
 	/* enchilada_modem=1 is the verified working line modem=1 modem_step=10
 	 * modem_keep=1 (steps 1..10, kept up). Explicit modem=/modem_step= win;
 	 * modem=0 still disables. */
 	if (!PE_parse_boot_argn("modem_step", &last_step, sizeof(last_step)) &&
-	    !PE_parse_boot_argn("modem", &on, sizeof(on)) && enchilada_switch_on("enchilada_modem")) {
+	    !PE_parse_boot_argn("modem", &on, sizeof(on)) && board_modem) {
 		on = 1;
-		last_step = 10;
+		last_step = lte_mode ? STEPS : 10;
 	}
 	if (last_step == 0 && (!PE_parse_boot_argn("modem", &on, sizeof(on)) || on != 1)) {
+		lte_mode = false;
 		return;
+	}
+	if (last_step != 0 && last_step < STEPS) {
+		lte_mode = false;
 	}
 	soc_override();
 	/* modem=1 uses the continuous, kept-up path below; only explicit step tests are capped. */
@@ -9452,7 +10156,7 @@ hakios_enchilada_mpss_init(void)
 	if (last_step > STEPS) {
 		last_step = STEPS;
 	}
-	keep = enchilada_arg_given("modem_keep") ? option("modem_keep") : enchilada_switch_on("enchilada_modem");
+	keep = enchilada_arg_given("modem_keep") ? option("modem_keep") : board_modem;
 	new_from = last_step;
 	PE_parse_boot_argn("modem_new", &new_from, sizeof(new_from));
 	PE_parse_boot_argn("modem_pause", &pause_ms, sizeof(pause_ms));

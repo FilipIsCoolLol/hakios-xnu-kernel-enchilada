@@ -207,11 +207,15 @@ touch_post(uint32_t type, uint32_t finger, uint32_t x, uint32_t y, bool from_dri
 
 /* when a finger last touched the screen, in absolute time */
 uint64_t hakios_touch_last;
+extern void hakios_thermal_input_wake(void);
 
 void
 hakios_touch_post(uint32_t type, uint32_t finger, uint32_t x, uint32_t y)
 {
-	hakios_touch_last = mach_absolute_time();
+	__atomic_store_n(&hakios_touch_last, mach_absolute_time(), __ATOMIC_RELAXED);
+	if (type == HAKIOS_TOUCH_DOWN || type == HAKIOS_BUTTON_DOWN) {
+		hakios_thermal_input_wake();
+	}
 	touch_post(type, finger, x, y, true);
 }
 

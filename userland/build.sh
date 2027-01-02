@@ -18,6 +18,7 @@
 #                                   Requires the local jb/ prefix and ssh/ host keys; passwords are hashed.
 #                                   Whenever jb/ is included, its prep.sh registers Sileo at each boot.
 #                      INJECT="..." the programs started with a library of ours, "LIBRARY NAME..." per line
+#                      GNSS16=1 stages the iOS 16.5 GPS adapter for enchilada_gnss=1.
 #                                   (default: src/inject.c in backboardd, src/inject_sb.c in SpringBoard,
 #                                   src/inject_media.c in mediaserverd);
 #                                   init hands the list to the kernel (etc/inject.conf -> sysctl kern.exec_inject)
@@ -204,6 +205,7 @@ INJECT=${INJECT-"/redwood/lib/libhakios.dylib backboardd containermanagerd conta
 /redwood/lib/libhakios.media.dylib mediaserverd
 /redwood/lib/libhakios.app.dylib Sileo
 /redwood/lib/libhakios.tweaks.dylib Preferences
+/redwood/lib/libhakios.compass.dylib Compass
 /var/jb/Library/MobileSubstrate/DynamicLibraries/Snowboard.dylib SnowBoard"}
 if [ -n "$BT" ]; then
     INJECT="$INJECT
@@ -365,6 +367,8 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
 		# program either as the one library the kernel inserts or opened by a library of ours
 		$DYN -dynamiclib -install_name /redwood/lib/libhakios.tweaks.dylib -framework CoreFoundation -lobjc \
 			-o obj/libhakios.tweaks.dylib src/inject_tweaks.c
+		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.compass.dylib -framework Foundation -framework CoreLocation -framework UIKit \
+			-o obj/libhakios.compass.dylib src/inject_compass.m
 		# ... and inside an application, to say what killed it (src/inject_app.c)
 		$DYN -dynamiclib -install_name /redwood/lib/libhakios.app.dylib -lobjc \
 			-o obj/libhakios.app.dylib src/inject_app.c
@@ -539,6 +543,7 @@ for name in ['tri_vert', 'tri_frag']:
 	[ -f obj/libhakios.media.dylib ] && cp obj/libhakios.media.dylib root/lib/     # (as with cpu_test)
 	[ -f obj/libhakios.app.dylib ] && cp obj/libhakios.app.dylib root/lib/
 	[ -f obj/libhakios.tweaks.dylib ] && cp obj/libhakios.tweaks.dylib root/lib/
+	[ -f obj/libhakios.compass.dylib ] && cp obj/libhakios.compass.dylib root/lib/
   if [ -n "$BT" ]; then
       [ -f obj/libhakios.bt.dylib ] || {
           echo "build.sh: BT=1 requires the compiled libhakios.bt.dylib" >&2
@@ -641,6 +646,9 @@ for name in ['tri_vert', 'tri_frag']:
 	# and not by what select-system.py extracted here (--root-volume; seven jobs turn on the difference,
 	# fairplayd among them).
 	cp com.hakios.demo.plist com.hakios.wifi.plist root/LaunchDaemons/
+	if [ -x root/bin/net_test ]; then
+		cp com.hakios.lte.plist root/LaunchDaemons/
+	fi
 	if [ -d ../jb/root/var/jb ]; then
 		[ -f ../jb/root/var/jb/prep.sh ] || { echo "build.sh: the local jb/ prefix has no prep.sh" >&2; exit 1; }
 		cp com.hakios.bootstrap.plist com.hakios.procursus.plist root/LaunchDaemons/
@@ -654,9 +662,24 @@ for name in ['tri_vert', 'tri_frag']:
 		cp com.hakios.sshd.plist root/LaunchDaemons/
 		install -m 0644 sshd_config root/etc/sshd_config
 	fi
+	if [ "${GNSS16:-}" = 1 ]; then
+		if [ "${DEVICE:-}" != enchilada ]; then
+			echo "build.sh: GNSS16=1 is for DEVICE=enchilada and iOS 16.5" >&2
+			exit 1
+		fi
+		xnu-clang++ ${DYN#xnu-clang } -std=c++17 -fblocks -fvisibility=hidden -dynamiclib \
+			-lMobileGestalt \
+			-install_name /redwood/lib/libhakios-gnss16.dylib \
+			-o root/lib/libhakios-gnss16.dylib src/gnss16_device.cpp
+		printf '/redwood/lib/libhakios-gnss16.dylib gpsd\n' >> root/etc/inject.conf
+		case " $DARWIN_JOBS " in
+		*com.apple.gpsd*) ;;
+		*) DARWIN_JOBS="$DARWIN_JOBS com.apple.gpsd" ;;
+		esac
+	fi
 	VOLUME=""
 	[ -n "$FLASHBOOT" ] && [ -f $DARWIN/rootfs.slt ] && VOLUME="--root-volume $DARWIN/rootfs.slt"
-	[ -n "$DARWIN_JOBS" ] && OSLOG=${OSLOG-com.apple.backboardd} ./mkjobs.py ${REST:+--rest} $VOLUME $DARWIN/rootfs root/LaunchDaemons $DARWIN_JOBS
+	[ -n "$DARWIN_JOBS" ] && GNSS16=${GNSS16:-} OSLOG=${OSLOG-com.apple.backboardd} ./mkjobs.py ${REST:+--rest} $VOLUME $DARWIN/rootfs root/LaunchDaemons $DARWIN_JOBS
 fi
 # launchd refuses plists and their directories if they are writable by the group.
 # The host may use umask 0002, producing 0664 files / 0775 directories.

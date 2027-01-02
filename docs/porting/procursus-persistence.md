@@ -70,6 +70,10 @@ the first snapshot. APT and dpkg post-invoke hooks enqueue later saves; they do 
 perform a synchronous copy while their parent holds dpkg locks. The watcher also
 checks the package database fingerprint, covering direct dpkg transactions.
 
+Every 90 seconds the same watcher flushes the HFS+ data volume and checks the
+writable prefix for edits outside package transactions. It rotates the archives
+only when the tree changed, so an idle phone does not keep rewriting the prefix.
+
 Before copying, the saver takes its serialization lock and fcntl write locks on
 `Library/dpkg/lock-frontend`, `Library/dpkg/lock`, APT's lists lock and archives lock.
 It defers while another package transaction owns any of these. Pending numbered
@@ -83,8 +87,9 @@ HFS+ before acknowledging the attempt. Save failures are logged and retain the
 previous snapshot. `xl run` supplies `var_save_ms=120000` for flash-root HFS boots
 unless explicitly overridden, allowing up to two minutes for slow storage. Other
 launch methods must pass this timeout themselves; the older kernel default is 20
-seconds. Sudden loss of power cannot execute the return handler, so the last
-successful package save is the recovery point.
+seconds. After a sudden loss of power, the last committed snapshot is the
+recovery point for the RAM-backed prefix. The settings and app data under
+`/private/var` live directly on HFS+ and use that filesystem's recovery.
 
 **Do not enable `var_store=1`.** The old raw-slot archive overlaps the existing HFS+
 region. Init skips it after a persistent mount, and the old var_store executable

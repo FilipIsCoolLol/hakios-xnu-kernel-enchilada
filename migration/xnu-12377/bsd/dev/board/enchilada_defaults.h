@@ -30,6 +30,7 @@
  *   enchilada_modem=1      modem=1 full bring-up, kept (the phone's modem/E911
  *                          path and the Wi-Fi radio's link dependency)
  *   enchilada_cpu=1        sdm845_cpufreq monitor + boost, thermal limiter
+ *   cpueco=1               load scaling under the Enchilada thermal limiter
  *
  * Storage writes are never implied by any of these: ufs_write remains an
  * explicit argument only (enchilada_ufs_boot's historical write default is

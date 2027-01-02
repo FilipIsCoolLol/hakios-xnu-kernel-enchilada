@@ -23,6 +23,7 @@
  * Filter at all belongs in every program, as it does on a phone.
  */
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -33,7 +34,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
+#include "hid_motion_feed.h"
 
 /*
  * Both places a package may put a tweak: the one ElleKit uses now, and the one Cydia Substrate used,
@@ -259,6 +262,64 @@ load_the_tweaks(void)
 	}
 }
 
+static void (*refresh_location)(id, SEL);
+static id (*get_location_available)(id, SEL);
+static void (*set_location_available)(id, SEL, id);
+static BOOL (*is_location_restricted)(id, SEL);
+static Class location_panel;
+
+static void
+refresh_location_settings(id self, SEL command)
+{
+	refresh_location(self, command);
+	/* With no CommCenter the carrier query leaves this value unset. Preserve explicit carrier decisions. */
+	if (get_location_available(self, sel_registerName("_cachedLocationServicesAvailableValue")) != nil ||
+	    is_location_restricted((id)location_panel, sel_registerName("isLocationRestricted"))) {
+		return;
+	}
+	struct hakios_motion_x motion;
+	size_t size = sizeof(motion);
+	if (sysctlbyname("kern.hakios.motion", &motion, &size, NULL, 0) == 0 && size == sizeof(motion) &&
+	    motion.version == MOTION_VERSION && (motion.found & motion.streaming & (1u << MOTION_COMPASS)) != 0) {
+		/* Expose the stock panel. The panel and locationd still handle all consent and restrictions. */
+		set_location_available(self, sel_registerName("set_cachedLocationServicesAvailableValue:"), (id)kCFBooleanTrue);
+		say("hakios: Settings: using the local motion sensors to offer Location Services\n");
+	}
+}
+
+static void
+install_location_settings(__unused void *unused)
+{
+	if (refresh_location != NULL) {
+		return;
+	}
+	Class privacy = objc_lookUpClass("PUIPrivacyController");
+	location_panel = objc_lookUpClass("PUILocationServicesListController");
+	if (privacy == Nil || location_panel == Nil) {
+		return;
+	}
+	Method refresh = class_getInstanceMethod(privacy, sel_registerName("refreshLocationServicesAvailable"));
+	Method get = class_getInstanceMethod(privacy, sel_registerName("_cachedLocationServicesAvailableValue"));
+	Method set = class_getInstanceMethod(privacy, sel_registerName("set_cachedLocationServicesAvailableValue:"));
+	Method restricted = class_getClassMethod(location_panel, sel_registerName("isLocationRestricted"));
+	if (refresh != NULL && get != NULL && set != NULL && restricted != NULL) {
+		get_location_available = (id (*)(id, SEL))method_getImplementation(get);
+		set_location_available = (void (*)(id, SEL, id))method_getImplementation(set);
+		is_location_restricted = (BOOL (*)(id, SEL))method_getImplementation(restricted);
+		refresh_location = (void (*)(id, SEL))method_setImplementation(refresh, (IMP)refresh_location_settings);
+	}
+}
+
+static void
+location_settings_image_added(const struct mach_header *header, __unused intptr_t slide)
+{
+	Dl_info image;
+	if (dladdr(header, &image) != 0 && image.dli_fname != NULL &&
+	    strstr(image.dli_fname, "/PrivacySettingsUI.framework/PrivacySettingsUI") != NULL) {
+		dispatch_async_f(dispatch_get_main_queue(), NULL, install_location_settings);
+	}
+}
+
 __attribute__((constructor))
 static void
 hakios_tweaks_init(void)
@@ -269,5 +330,12 @@ hakios_tweaks_init(void)
 		return;
 	}
 	done = true;
+	const char *name = executable_name();
+	if (name != NULL && strcmp(name, "Preferences") == 0) {
+		install_location_settings(NULL);
+		if (refresh_location == NULL) {
+			_dyld_register_func_for_add_image(location_settings_image_added);
+		}
+	}
 	load_the_tweaks();
 }

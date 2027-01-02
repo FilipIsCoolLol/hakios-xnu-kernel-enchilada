@@ -77,6 +77,10 @@ extern int hakios_scmi_perf_set(unsigned domain, uint32_t level);
 #define TH_DOMAINS              HAKIOS_CPU_GROUPS       /* the groups of cores, at most (the board says how many) */
 
 #define TSENS_STATUS(sensor)    (0xa0 + 4 * (sensor))
+#define ECO_ACTIVE_MS           50
+#define ECO_IDLE_MS             200
+#define ECO_CLUSTERS            2
+#define ECO_CORES               4
 static const struct cpufreq_hw_layout *layout = &cpufreq_hw_layouts[HAKIOS_CPUFREQ_EPSS];  /* (the board's, at the start) */
 
 static const struct hakios_board *this_board;      /* (hakios_board(), looked up once) */
@@ -101,6 +105,18 @@ static volatile uint32_t step, most;
 static bool enchilada_boost;
 static uint32_t enchilada_saved_rows[2];
 static unsigned enchilada_missing_cpu_sensors;
+static bool eco_active;
+static bool eco_busy;
+static uint64_t eco_hint_span, eco_touch_seen;
+static struct eco_group {
+	uint64_t before[ECO_CORES], sampled_at;
+	uint32_t core_mask, khz[CPUFREQ_HW_ROWS], floor, quiet_row;
+	unsigned cpus[ECO_CORES], count, quiet;
+	bool enabled;
+} eco[ECO_CLUSTERS];
+
+extern bool ml_cpu_idle_time(int cpu_id, uint64_t *idle);
+extern uint64_t hakios_touch_last;
 
 #define HAKIOS_MMIO_SYNC
 #include "mmio.h"
@@ -234,12 +250,111 @@ read_table(unsigned d)
 	}
 }
 
-static void
-apply(uint32_t s)
+static bool
+eco_init(void)
 {
+	const ml_topology_info_t *topology = ml_get_topology_info();
+	bool enabled = false;
+
+	for (unsigned i = 0; i < topology->num_cpus; i++) {
+		const ml_topology_cpu_t *cpu = &topology->cpus[i];
+		unsigned core = (cpu->phys_id >> 8) & 0xff;
+		int d = hakios_board_cpu_group_of(core);
+
+		if (d >= 0 && d < ECO_CLUSTERS) {
+			struct eco_group *group = &eco[d];
+
+			if (core >= ECO_CLUSTERS * ECO_CORES || group->count == ECO_CORES ||
+			    (group->core_mask & (1u << core))) {
+				return false;
+			}
+			group->core_mask |= 1u << core;
+			group->cpus[group->count++] = cpu->cpu_id;
+		}
+	}
+	for (unsigned d = 0; d < ECO_CLUSTERS; d++) {
+		struct eco_group *group = &eco[d];
+		unsigned physical = this_board->cpufreq.domain_cores[d];
+		bool shared = d == 0 && physical == ECO_CORES && group->core_mask == 0xe;
+
+		if (physical != ECO_CORES || (!shared && group->count != physical)) {
+			continue;
+		}
+		/* Keep the loader's original vote while thermals permit it. CPU0 has no XNU load counters. */
+		group->floor = shared ? MIN(enchilada_saved_rows[d], top_row[d]) : 0;
+		group->enabled = true;
+		for (unsigned row = 0; row <= top_row[d]; row++) {
+			uint32_t entry = rd(epss[d] + cpufreq_hw_row(layout, row));
+
+			if (CPUFREQ_HW_CORE_COUNT(entry) < physical) {
+				group->enabled = false;
+				break;
+			}
+			group->khz[row] = cpufreq_hw_khz(entry);
+		}
+		enabled |= group->enabled;
+		say("thermal: group %u load scaling %s (%u of %u CPUs measured)\n", d,
+		    group->enabled ? "enabled" : "unavailable with this frequency table", group->count, physical);
+	}
+	nanoseconds_to_absolutetime(200 * NSEC_PER_MSEC, &eco_hint_span);
+	return enabled;
+}
+
+static uint32_t
+eco_row(unsigned d, uint32_t ceiling, uint64_t now, bool touched)
+{
+	struct eco_group *group = &eco[d];
+	uint64_t elapsed = now - group->sampled_at;
+	uint32_t busy = 0, current = row_now[d], wanted;
+	bool reliable = group->sampled_at != 0 && elapsed != 0 && elapsed <= 5 * eco_hint_span;
+
+	for (unsigned i = 0; i < group->count; i++) {
+		uint64_t idle = 0;
+		bool valid = ml_cpu_idle_time((int)group->cpus[i], &idle);
+		uint64_t delta = idle - group->before[i];
+
+		reliable &= valid && idle >= group->before[i];
+		group->before[i] = idle;
+		if (reliable && delta < elapsed) {
+			busy = MAX(busy, (uint32_t)(100 * (elapsed - delta) / elapsed));
+		}
+	}
+	group->sampled_at = now;
+	eco_busy |= !reliable || touched || busy >= 20;
+	wanted = !reliable || touched ? ceiling :
+	    cpufreq_hw_load_row(group->khz, current, MIN(group->floor, ceiling), ceiling, busy);
+	if (current > ceiling || wanted >= current) {
+		group->quiet = group->quiet_row = 0;
+		return wanted;
+	}
+	group->quiet_row = MAX(wanted, group->quiet_row);
+	if (++group->quiet == 3) {
+		wanted = group->quiet_row;
+		group->quiet = group->quiet_row = 0;
+		return wanted;
+	}
+	return current;
+}
+
+static void
+apply_cpu(uint32_t s)
+{
+	bool dynamic = __atomic_load_n(&eco_active, __ATOMIC_RELAXED);
+	uint64_t now = 0;
+	bool touched = false;
+
+	if (dynamic) {
+		eco_busy = false;
+		eco_touch_seen = __atomic_load_n(&hakios_touch_last, __ATOMIC_RELAXED);
+		now = mach_absolute_time();
+		touched = eco_touch_seen != 0 && now - eco_touch_seen < eco_hint_span;
+	}
 	for (unsigned d = 0; d < TH_DOMAINS; d++) {
 		uint32_t row = th_row(top_row[d], floor_row[d], s);
 
+		if (dynamic && d < ECO_CLUSTERS && eco[d].enabled) {
+			row = eco_row(d, row, now, touched);
+		}
 		if (d < groups && scmi && row != row_now[d]) {
 			if (hakios_scmi_perf_set(d, row) == 0) {
 				row_now[d] = row;
@@ -249,13 +364,22 @@ apply(uint32_t s)
 			row_now[d] = row;
 		}
 	}
-	hakios_backlight_set_cap(th_backlight_cap(s, most, 600));
 }
 
 #define PERIOD_MS       1000
 static uint32_t period_ms = PERIOD_MS;          /* boot-arg th_period_ms (100 to 10000) */
 
 static int poke;
+
+void hakios_thermal_input_wake(void);
+
+void
+hakios_thermal_input_wake(void)
+{
+	if (__atomic_load_n(&eco_active, __ATOMIC_RELAXED)) {
+		thread_wakeup(&poke);
+	}
+}
 
 static void
 th_thread(__unused void *argument, __unused wait_result_t result)
@@ -288,6 +412,7 @@ th_thread(__unused void *argument, __unused wait_result_t result)
 				}
 				enchilada_boost = false;
 				mode = 1;
+				__atomic_store_n(&eco_active, false, __ATOMIC_RELAXED);
 				say("thermal: CPU sensor lost; reduced clock requests and disabled boost\n");
 				goto next_look;
 			}
@@ -313,7 +438,8 @@ th_thread(__unused void *argument, __unused wait_result_t result)
 				held_for_silence = false;
 			}
 			step = next;
-			apply(step);
+			apply_cpu(step);
+			hakios_backlight_set_cap(th_backlight_cap(step, most, 600));
 			if (step != said_step) {
 				char rows[48], degrees[16];
 
@@ -329,8 +455,28 @@ th_thread(__unused void *argument, __unused wait_result_t result)
 			say("thermal: hottest sensor %s C%s\n", tenths_text(t, degrees, sizeof(degrees)),
 			    mode >= 2 ? "" : " (thermal=1: looking only)");
 		}
-		assert_wait_timeout(&poke, THREAD_UNINT, period_ms, NSEC_PER_MSEC);
-		thread_block(THREAD_CONTINUE_NULL);
+		if (!__atomic_load_n(&eco_active, __ATOMIC_RELAXED)) {
+			assert_wait_timeout(&poke, THREAD_UNINT, period_ms, NSEC_PER_MSEC);
+			thread_block(THREAD_CONTINUE_NULL);
+			continue;
+		}
+		uint64_t thermal_deadline;
+
+		clock_interval_to_deadline(period_ms, NSEC_PER_MSEC, &thermal_deadline);
+		while (mode >= 2) {
+			uint64_t load_deadline;
+
+			clock_interval_to_deadline(eco_busy ? ECO_ACTIVE_MS : ECO_IDLE_MS, NSEC_PER_MSEC, &load_deadline);
+			assert_wait_deadline(&poke, THREAD_UNINT, MIN(load_deadline, thermal_deadline));
+			if (__atomic_load_n(&hakios_touch_last, __ATOMIC_RELAXED) != eco_touch_seen) {
+				thread_wakeup(&poke);
+			}
+			thread_block(THREAD_CONTINUE_NULL);
+			if (mach_absolute_time() >= thermal_deadline || mode < 2) {
+				break;
+			}
+			apply_cpu(step);
+		}
 	}
 }
 
@@ -514,6 +660,9 @@ hakios_thermal_init(void)
 					    enchilada_saved_rows[d], selected[d], row_mhz(d, selected[d]));
 				}
 				enchilada_boost = true;
+				if (enchilada_switch_on("cpueco")) {
+					__atomic_store_n(&eco_active, eco_init(), __ATOMIC_RELAXED);
+				}
 			} else {
 				say("thermal: boost refused: need thermal=2, safe CPU sensor readings and enabled shared OSM domains\n");
 			}
@@ -531,6 +680,7 @@ hakios_thermal_init(void)
 		thread_set_thread_name(thread, "thermal");
 		thread_deallocate(thread);
 	} else if (enchilada_boost) {
+		__atomic_store_n(&eco_active, false, __ATOMIC_RELAXED);
 		for (unsigned d = 0; d < 2; d++) wr(epss[d] + layout->perf_state, enchilada_saved_rows[d]);
 		enchilada_boost = false;
 		say("thermal: could not start monitor; restored original clock requests\n");
@@ -543,6 +693,7 @@ hakios_thermal_quiesce(void)
 {
 	if (enchilada_boost) {
 		mode = 1;
+		__atomic_store_n(&eco_active, false, __ATOMIC_RELAXED);
 		for (unsigned d = 0; d < 2; d++) wr(epss[d] + layout->perf_state, enchilada_saved_rows[d]);
 		enchilada_boost = false;
 		say("thermal: restored original Enchilada clock requests\n");

@@ -25,6 +25,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fts.h>
 #include <inttypes.h>
 #include <locale.h>
 #include <signal.h>
@@ -42,6 +43,8 @@
 #define INITIALIZED "/private/var/run/hakios-procursus.initialized"
 #define RECOVERY "/private/var/run/hakios-procursus.recovery"
 #define REQUEST "/private/var/run/hakios-procursus.request"
+#define SAVE_INTERVAL_SECONDS 60
+#define DATA_SYNC_INTERVAL_SECONDS 15
 struct header {
     char magic[8];
     uint64_t bytes;
@@ -455,16 +458,18 @@ static int touch(const char *p) {
 static int prepare(void) {
     if (!prefix_valid(live))
         return 1;
-    const char *files[] = {"etc/apt/apt.conf.d/99hakios-procursus", "etc/dpkg/dpkg.cfg.d/99hakios-procursus"};
+    const char *files[] = {"etc/apt/apt.conf.d/99hakios-procursus", "etc/dpkg/dpkg.cfg.d/99hakios-procursus",
+                          "etc/apt/apt.conf.d/99hakios-rootless-space"};
     const char *text[] = {"DPkg::Post-Invoke { \"/redwood/bin/procursus_store request || true\"; };\n",
-                          "post-invoke=/redwood/bin/procursus_store request || true\n"};
-    for (unsigned i = 0; i < 2; i++) {
+                          "post-invoke=/redwood/bin/procursus_store request || true\n",
+                          "Dir::Usr \"/var/jb/usr\";\n"};
+    for (unsigned i = 0; i < sizeof files / sizeof files[0]; i++) {
         char p[4096];
         if (!path(p, sizeof p, live, files[i]))
             return 1;
         int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
         if (fd < 0) {
-            note("install transaction hook %s: %s", p, strerror(errno));
+            note("write package manager configuration %s: %s", p, strerror(errno));
             return 1;
         }
         int ok = write(fd, text[i], strlen(text[i])) == (ssize_t)strlen(text[i]);
@@ -522,7 +527,57 @@ static int packages_consistent(unsigned char hash[32]) {
         note("package database not in a completed transaction state; save deferred");
     return ok;
 }
-static int save(unsigned char status_hash[32]) {
+struct tree_stamp {
+    unsigned char digest[32];
+    int valid;
+};
+
+static int entry_order(const FTSENT **a, const FTSENT **b) {
+    return strcmp((*a)->fts_name, (*b)->fts_name);
+}
+
+static int tree_stamp(unsigned char digest[32]) {
+    char *roots[] = {(char *)live, NULL};
+    FTS *tree = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, entry_order);
+    if (!tree)
+        return 0;
+    HASH_CTX hash;
+    hash_init(&hash);
+    int ok = 0;
+    for (;;) {
+        errno = 0;
+        FTSENT *entry = fts_read(tree);
+        if (!entry) {
+            ok = errno == 0;
+            break;
+        }
+        if (entry->fts_info == FTS_DP)
+            continue;
+        if (entry->fts_info == FTS_ERR || entry->fts_info == FTS_DNR ||
+            entry->fts_info == FTS_NS || entry->fts_info == FTS_DC || !entry->fts_statp)
+            break;
+        const struct stat *st = entry->fts_statp;
+        if (S_ISSOCK(st->st_mode))
+            continue;
+#ifdef __APPLE__
+        const struct timespec modified = st->st_mtimespec, changed = st->st_ctimespec;
+#else
+        const struct timespec modified = st->st_mtim, changed = st->st_ctim;
+#endif
+        /* ctime catches permission, link and xattr changes. Reading files must not dirty the stamp. */
+        const uint64_t fields[] = {st->st_dev, st->st_ino, st->st_mode, st->st_nlink, st->st_uid,
+                                   st->st_gid, st->st_size, modified.tv_sec, modified.tv_nsec,
+                                   changed.tv_sec, changed.tv_nsec};
+        hash_update(&hash, entry->fts_path, (unsigned)entry->fts_pathlen + 1);
+        hash_update(&hash, fields, sizeof fields);
+    }
+    fts_close(tree);
+    if (ok)
+        hash_final(digest, &hash);
+    return ok;
+}
+
+static int save(unsigned char status_hash[32], struct tree_stamp *last, int periodic) {
     char p[4096], tmp[4096], current[4096], previous[4096], prevtmp[4096];
     int locks[5], held = 0, fd = -1, ok = 0;
     if (access(recovery, F_OK) == 0) {
@@ -538,6 +593,7 @@ static int save(unsigned char status_hash[32]) {
     if (locks[held] < 0)
         return 0;
     held++;
+    clean_pending();
     const char *pkglocks[] = {"Library/dpkg/lock-frontend", "Library/dpkg/lock", "var/lib/apt/lists/lock",
                               "var/cache/apt/archives/lock"};
     for (unsigned i = 0; i < 4; i++) {
@@ -552,6 +608,16 @@ static int save(unsigned char status_hash[32]) {
     if (!packages_consistent(status_hash))
         goto done;
     path(current, sizeof current, store, "procursus.current");
+    struct tree_stamp snapshot = {0};
+    if (last)
+        snapshot.valid = tree_stamp(snapshot.digest);
+    if (periodic && snapshot.valid && last->valid &&
+        !memcmp(snapshot.digest, last->digest, sizeof snapshot.digest) && !access(current, F_OK)) {
+        ok = 1;
+        goto done;
+    }
+    if (periodic)
+        note("save trigger: periodic Procursus changes");
     path(previous, sizeof previous, store, "procursus.previous");
     snprintf(tmp, sizeof tmp, "%s/pending.%ld", store, (long)getpid());
     snprintf(prevtmp, sizeof prevtmp, "%s/previous.%ld", store, (long)getpid());
@@ -584,6 +650,8 @@ static int save(unsigned char status_hash[32]) {
     if (rename(tmp, current) || !durable_dir(store))
         goto done;
     unlink(request);
+    if (last)
+        *last = snapshot;
     ok = 1;
     note("save COMMITTED: %" PRIu64 " bytes, SHA-256 verified; previous valid snapshot retained", h.bytes);
 done:
@@ -605,46 +673,93 @@ static int state(int *value, int write_state) {
                         write_state ? value : NULL, write_state ? sizeof *value : 0);
 }
 #endif
-static int watch(void) {
-    unsigned char saved[32] = {0}, now[32];
-    struct stat st;
-    int last_ready = 0;
+static int flush_data_volume(void) {
+    if (test_mode)
+        return 1;
 #ifdef __APPLE__
-    int s = 1;
-    if (state(&s, 1)) {
-        note("cannot register controlled-return save handshake: %s", strerror(errno));
+    static int reported, warned;
+    if (sync_volume_np("/private/var", SYNC_VOLUME_WAIT | SYNC_VOLUME_FULLSYNC) == 0) {
+        if (!reported) {
+            note("HFS+ data volume full sync completed");
+            reported = 1;
+        }
         return 1;
     }
+    if (!warned) {
+        note("HFS+ full sync failed (%s); requesting filesystem writeback", strerror(errno));
+        warned = 1;
+    }
 #endif
-    note("watching completed package transactions and controlled kernel return; var_store is disabled");
+    sync();
+    return 0;
+}
+
+static time_t monotonic_seconds(void) {
+    struct timespec now = {0};
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec;
+}
+
+static int watch(void) {
+    unsigned char saved[32] = {0}, now[32];
+    struct tree_stamp last = {0};
+    int last_ready = 0;
+    int interval = test_mode ? 4 : SAVE_INTERVAL_SECONDS;
+    time_t next_save = monotonic_seconds() + interval;
+    time_t next_sync = monotonic_seconds() + DATA_SYNC_INTERVAL_SECONDS;
+#ifdef __APPLE__
+    int register_state = 1;
+    int registered = state(&register_state, 1) == 0;
+    if (!registered)
+        note("could not register save handshake at startup (%s); checking for an outstanding request", strerror(errno));
+#endif
+    note("watching package transactions, %d-second snapshots and %d-second HFS+ sync", interval, DATA_SYNC_INTERVAL_SECONDS);
     for (;;) {
         int asked = 0;
 #ifdef __APPLE__
         int s = 0;
-        if (!state(&s, 0) && s == 2)
-            asked = 1;
+        if (!state(&s, 0)) {
+            /* The previous watcher may have died after the kernel requested a save. */
+            asked = s == 2;
+            if (!registered && s == 0)
+                registered = state(&register_state, 1) == 0;
+        }
 #endif
+        time_t seconds = monotonic_seconds();
+        int due = seconds >= next_save;
+        if (due)
+            next_save = seconds + interval;
+        if (seconds >= next_sync || asked) {
+            flush_data_volume();
+            next_sync = seconds + DATA_SYNC_INTERVAL_SECONDS;
+        }
+        int snapshot_done = 0;
         if (access(recovery, F_OK) != 0 && !access(ready, F_OK) && !access(initialized, F_OK)) {
             int changed = packages_consistent(now) && memcmp(saved, now, 32);
-            if (asked || changed || stat(request, &st) == 0 || !last_ready) {
-                note("save trigger: %s", asked ? "controlled kernel return"
-                                         : changed
-                                             ? "completed package database changed"
-                                             : "queued package transaction or bootstrap initialization");
+            int immediate = asked || changed || access(request, F_OK) == 0 || !last_ready;
+            if (immediate || due) {
+                if (immediate)
+                    note("save trigger: %s", asked ? "controlled kernel return"
+                                             : changed ? "completed package database changed"
+                                                       : "queued package transaction or bootstrap initialization");
                 unsigned char committed[32];
-                if (save(committed)) {
+                if (save(committed, asked ? NULL : &last, !immediate)) {
+                    snapshot_done = 1;
                     memcpy(saved, committed, 32);
                     last_ready = 1;
                 }
             }
         }
-        if (asked) {
-            sync();
+        if (asked && snapshot_done && flush_data_volume()) {
 #ifdef __APPLE__
             int done = 3;
-            state(&done, 1);
+            if (state(&done, 1) != 0) {
+                note("snapshot synced but could not acknowledge controlled return: %s", strerror(errno));
+                sleep(2);
+                continue;
+            }
 #endif
-            note("controlled return: persistence attempt complete; HFS+ synchronized");
+            note("controlled return: snapshot committed and HFS+ synchronized");
             return 0;
         }
         sleep(2);
@@ -692,7 +807,7 @@ int main(int argc, char **argv) {
         return touch(initialized) && touch(request) ? 0 : 1;
     if (!strcmp(argv[1], "save")) {
         unsigned char hash[32];
-        return save(hash) ? 0 : 1;
+        return save(hash, NULL, 0) && flush_data_volume() ? 0 : 1;
     }
     if (!strcmp(argv[1], "watch"))
         return watch();

@@ -188,7 +188,7 @@ struct set_reply {
 };
 #pragma pack(pop)
 
-static void
+static bool
 dhcp(const char *interface)
 {
 	static const char *const statuses[] = { "done", "permission denied", "no such interface", "invalid parameter",
@@ -205,7 +205,7 @@ dhcp(const char *interface)
 	result = bootstrap_look_up(bootstrap_port, "com.apple.network.IPConfiguration", &server);
 	if (result != KERN_SUCCESS) {
 		printf("net_test: dhcp: configd's IPConfiguration is not there: %#x\n", result);
-		return;
+		return false;
 	}
 	memset(&message, 0, sizeof(message));
 	message.request.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
@@ -224,6 +224,7 @@ dhcp(const char *interface)
 	message.request.method_length = (mach_msg_type_number_t)method.length;
 	result = mach_msg(&message.request.head, MACH_SEND_MSG | MACH_RCV_MSG, sizeof(message.request), sizeof(message), reply_port,
 	    MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	mach_port_deallocate(mach_task_self(), server);
 	if (result != KERN_SUCCESS) {
 		printf("net_test: dhcp: the message did not go through: %#x\n", result);
 	} else if (message.reply.result != KERN_SUCCESS) {
@@ -234,6 +235,75 @@ dhcp(const char *interface)
 		message.reply.service[sizeof(message.reply.service) - 1] = 0;
 		printf("net_test: dhcp: IPConfiguration says of \"setservice %s DHCP\": %d (%s), service %s\n", interface, status,
 		    status >= 0 && status < 8 ? statuses[status] : "?", message.reply.service);
+		return status == 0;
+	}
+	return false;
+}
+
+static bool
+lte_has_address(struct in_addr address)
+{
+	struct ifaddrs *list;
+	bool found = false;
+
+	if (getifaddrs(&list) != 0) {
+		return false;
+	}
+	for (struct ifaddrs *a = list; a != NULL; a = a->ifa_next) {
+		if (strcmp(a->ifa_name, "en1") == 0 && (a->ifa_flags & IFF_UP) && a->ifa_addr != NULL &&
+		    a->ifa_addr->sa_family == AF_INET && ((struct sockaddr_in *)a->ifa_addr)->sin_addr.s_addr == address.s_addr) {
+			found = true;
+			break;
+		}
+	}
+	freeifaddrs(list);
+	return found;
+}
+
+static void
+lte(void)
+{
+	int enabled = 0;
+	size_t size = sizeof(enabled);
+	double retry_at = 0;
+	struct in_addr previous = { 0 };
+	bool configured = false;
+
+	if (sysctlbyname("kern.hakios.lte_enabled", &enabled, &size, NULL, 0) != 0 || !enabled) {
+		return;
+	}
+	for (;;) {
+		int active = 0;
+		struct in_addr address = { 0 };
+		char text[INET_ADDRSTRLEN] = "";
+		size_t address_length = sizeof(text);
+		bool has_address = false;
+
+		size = sizeof(active);
+		if (sysctlbyname("kern.hakios.cellular845_data", &active, &size, NULL, 0) == 0 &&
+		    active && if_nametoindex("en1") != 0 &&
+		    sysctlbyname("kern.hakios.cellular845_ip", text, &address_length, NULL, 0) == 0 &&
+		    address_length > 1 && address_length <= sizeof(text) && text[address_length - 1] == '\0' &&
+		    inet_pton(AF_INET, text, &address) == 1 && address.s_addr != 0) {
+			has_address = lte_has_address(address);
+			if (address.s_addr != previous.s_addr) {
+				retry_at = 0;
+			}
+			if (!has_address && seconds() >= retry_at) {
+				@autoreleasepool {
+					/* Give the DHCP service time to apply a lease before requesting it again. */
+					bool accepted = dhcp("en1");
+
+					retry_at = seconds() + (accepted ? 15 : 3);
+				}
+			}
+		}
+		if (has_address != configured || (has_address && address.s_addr != previous.s_addr)) {
+			printf("net_test: LTE: iOS IPv4 on en1 %s\n", has_address ? "configured" : "lost");
+		}
+		previous = address;
+		configured = has_address;
+		sleep(configured ? 5 : 3);
 	}
 }
 
@@ -583,6 +653,8 @@ main(int argc, char **argv)
 				usleep((useconds_t)(atof(argv[++i]) * 1e6));
 			} else if (strcmp(step, "wifi") == 0) {
 				wifi();
+			} else if (strcmp(step, "lte") == 0) {
+				lte();
 			} else if (strcmp(step, "watch") == 0 && i + 1 < argc) {
 				watch(atof(argv[++i]));
 			} else if (strcmp(step, "wrongjoin") == 0) {

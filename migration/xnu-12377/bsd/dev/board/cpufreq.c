@@ -460,14 +460,12 @@ static bool park_wanted;
  * row's voltage, and the SoC ran at 81-86 C on rc.jobs.fps (its thermal lines, logs/140658-run.log), where its
  * own limits hardware held the big cores to 2131 of 2400 MHz and the prime to 2208. Now, at every look (PARK_MS),
  * each group the kernel has all of is set to the lowest row of its table that covers what its busiest core did
- * at the speed it had, with GOV_HEADROOM_PCT to spare: up at once, to the top at once from GOV_UP_BUSY, and down
+ * at the speed it had, with headroom: up immediately at high load, and down
  * only after GOV_DOWN_LOOKS looks wanted it, to the most any of them wanted. A group with a core the kernel has
  * not got -- the small one, whose core 0 is the loader's, serving the flash while the kernel runs -- stays at
  * its top row. Not with thermal=2, which holds the rows back itself. At the run's end every group is put back
  * at its top row (hakios_ddr_quiesce, on every way back).
  */
-#define GOV_HEADROOM_PCT        125
-#define GOV_UP_BUSY             90
 #define GOV_DOWN_LOOKS          4
 #define GOV_ROWS                40
 /*
@@ -598,7 +596,7 @@ gov_look(const uint32_t *busy)
 	gov_hinted += moving;
 	for (uint32_t d = 0; d < CPUFREQ_GROUPS; d++) {
 		struct gov_group *g = &gov[d];
-		uint32_t most = 0, want, need;
+		uint32_t most = 0, want;
 
 		if (g->base == 0) {
 			continue;
@@ -608,13 +606,7 @@ gov_look(const uint32_t *busy)
 				most = MAX(most, busy[i]);
 			}
 		}
-		/* what the busiest core did, at the speed it had, with room to spare */
-		need = (uint32_t)((uint64_t)g->khz[g->row] * most * GOV_HEADROOM_PCT / 10000);
-		for (want = 0; want < g->top && g->khz[want] < need; want++) {
-		}
-		if (most >= GOV_UP_BUSY) {
-			want = g->top;
-		}
+		want = cpufreq_hw_load_row(g->khz, g->row, 0, g->top, most);
 		if (g->hint_pct != MIN(gov_hint_pct, 100u)) {
 			gov_hint_row(g);
 		}
@@ -754,8 +746,13 @@ static void
 park_start(void)
 {
 	uint32_t on = 1;
+	const struct hakios_board *board = hakios_board();
 	thread_t thread;
 
+	/* Let the scheduler use the efficiency cores and stop the eight-millisecond parking poll. */
+	if (board != NULL && board->name != NULL && strcmp(board->name, "enchilada") == 0 && enchilada_switch_on("cpueco")) {
+		on = 0;
+	}
 	PE_parse_boot_argn("park_small", &on, sizeof(on));
 	park_wanted = on != 0;
 	if ((park_wanted || gov_on) && kernel_thread_start(park_thread, NULL, &thread) == KERN_SUCCESS) {

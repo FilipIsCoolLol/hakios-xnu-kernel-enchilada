@@ -1,6 +1,6 @@
 # OnePlus 6 XNU migration
 
-This branch captures the Enchilada port, its migrated XNU 12377.121.6 source, and the graphics and peripheral updates through 29 December 2026.
+This branch captures the Enchilada port, its migrated XNU 12377.121.6 source, and the graphics, peripheral, service and power updates.
 
 - `xnu-12377/`: complete migrated kernel working source, including GPU/display, UFS, radio, audio, charging, touch, sensors and experimental work. Original kernel licenses remain in that directory.
 - The repository's existing `drivers/`, `userland/` and `tools/`: current custom port source and build scripts.
@@ -34,6 +34,8 @@ The complete kernel source includes experimental changes beyond the exact mix of
 
 ## Boot from standard fastboot on the existing build machine
 
+The `power` profile combines UFS-backed user data, LTE, the Settings wallpaper gallery and load-based CPU scaling (`enchilada_cpu=1 cpueco=1`). The Lock Screen wallpaper shortcut is disabled. Boot it with `bash tools/boot-enchilada-migrated.sh power` from the standard fastboot setup used for the slot A test.
+
 ```bash
 cd /media/filip/BuildDrive/hakios-xnu-kernel
 bash tools/boot-enchilada-migrated.sh
@@ -43,4 +45,4 @@ The helper expects the existing `../hakios-migration-build/loader-test/` artifac
 
 The next profile adds `torch=3`: the driver is linked, but the accepted GPU test omitted this argument and therefore did not expose `/dev/hakios-torch` to the iOS media bridge. The new argument profile was structurally verified but has not been booted in this session. The exact accepted fallback is `probe7-20261226/payload-probe7.bin` with `gpu-cadence-20261226/flashboot-syncfix.apfs`.
 
-A fresh clone contains source and provenance, not the local Apple system images, extracted firmware directories, SDKs, compiled boot images, credentials or raw phone logs. Those remain local and must be supplied through the existing build workflow. Publishing this branch did not rebuild iOS, flash the phone or replace the current running session.
+A fresh clone includes the source, provenance and [Enchilada prebuilts](../prebuilt/enchilada-12377.md). Supply your own system image, firmware and local boot artifacts through the existing build workflow.

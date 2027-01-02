@@ -196,8 +196,8 @@ import sys
 # It also aborts on the cloudkeychainproxy3 store registration with no bundle in hand at all. Whatever
 # supplies a bundle's SyncedPreferences path is empty here, for bundles at large; that is not two lines of
 # var.skel, and guessing directories is the wrong tool for it.
-# bird and duetexpertd were shipped as well and nothing ever asked for them in a bare boot (no spawn, no
-# lookup), so they are still untested rather than known good; they need a session with applications.
+# bird was shipped as well and nothing asked for it in a bare boot (no spawn, no lookup).
+# PosterBoard needs duetexpertd on demand to populate the iOS 16 wallpaper gallery.
 # mobileactivationd came out of this tuple the same way apsd did: it had been denied since the first day
 # and never tried, and appstored was the one asking (four failed lookups a session, and "[HRNSupport]
 # Failed to copy activation record ... MobileActivation.ErrorDomain Code=-1 IPC Error" twenty times from
@@ -213,7 +213,7 @@ import sys
 # for ever, see «Sileo» in README.md.)
 # (mediaserverd is not among them, for all that there is neither sound nor a camera:
 # it is where VideoToolbox decodes for every other process, a HEIC picture included; see src/inject_media.c.)
-DENY = ('watchdog', 'CommCenter', 'wifi', 'WiFi', 'bluetooth', 'BTServer', 'locationd', 'softwareupdate',
+DENY = ('watchdog', 'CommCenter', 'wifi', 'WiFi', 'bluetooth', 'BTServer', 'softwareupdate',
         'datamigrator', 'backupd', 'thermalmonitord', 'keybagd', 'nfcd', 'biometrickitd', 'pearld',
         'obliterat', 'storage_mounter', 'com.apple.fud', 'sepd', 'seputil', 'camera', 'ReportCrash',
         'osanalytics', 'lockdown', 'audio', 'jetsamproperties',
@@ -222,7 +222,7 @@ DENY = ('watchdog', 'CommCenter', 'wifi', 'WiFi', 'bluetooth', 'BTServer', 'loca
         # these start, crash and are asked for again, over and over. (aggregated, which was among them, is where
         # Darwin userland 16 keeps its power log -- com.apple.powerlog.plxpclogger.xpc and the rest -- that Settings > Battery
         # waits for; it now runs through a session.)
-        'homed', 'routined', 'duetexpertd', 'com.apple.dmd', 'syncdefaultsd', 'photoanalysisd', 'avconferenced')
+        'homed', 'routined', 'com.apple.dmd', 'syncdefaultsd', 'photoanalysisd', 'avconferenced')
 
 # ALLOW="word ..." in the environment lets jobs through that DENY would stop: for trying one out
 DENY = tuple(word for word in DENY if word not in os.environ.get('ALLOW', '').split())
@@ -262,12 +262,26 @@ def present(program):
     return os.path.isfile(f'{src_root}{program}')
 
 
+def read_job(path):
+    with open(path, 'rb') as f:
+        job = plistlib.load(f)
+    services = job.get('MachServices', {})
+    if job.get('Label') == 'com.apple.fairplayd.H2' and services.get('com.apple.fairplayd.versioned') is True:
+        # Location Services must see port death if the stock daemon exits without replying.
+        services['com.apple.fairplayd.versioned'] = {'ResetAtClose': True}
+    return job
+
+
 angels = f'{src_root}/System/Library/LaunchAngels'
 os.makedirs(dest, exist_ok=True)
 for label in labels:
-    with open(f'{src}/{label}.plist', 'rb') as f:
-        job = plistlib.load(f)
+    job = read_job(f'{src}/{label}.plist')
     job['StandardErrorPath'] = '/dev/console'
+    if label == 'com.apple.gpsd' and os.environ.get('GNSS16') == '1':
+        # gpsd reads the device-library preference from NSUserDefaults' argument domain.
+        job['ProgramArguments'] += ['-ForceGnssDeviceLibraryName', '/redwood/lib/libhakios-gnss16.dylib']
+        job['RunAtLoad'] = True
+        job.setdefault('EnvironmentVariables', {})['OS_ACTIVITY_DT_MODE'] = 'YES'
     # a job that is named is wanted, whatever hardware it says it is for: wifid's asks for a node "wlan" in the
     # device tree, which the loader's tree does not have yet
     job.pop('_LimitLoadToDeviceTree', None)
@@ -290,17 +304,21 @@ if rest:
         label = name[:-len('.plist')]
         if not name.endswith('.plist') or label in labels or any(word in label for word in DENY):
             continue
-        with open(f'{directory}/{name}', 'rb') as f:
-            job = plistlib.load(f)
+        job = read_job(f'{directory}/{name}')
         program = job.get('Program') or (job.get('ProgramArguments') or [''])[0]
-        if not job.get('MachServices') or not present(program):
+        if label == 'com.apple.locationd' and os.access(f'{dest}/../bin/locationd', os.X_OK):
+            # EXTRA may carry the matching stock daemon for an already-installed, trimmed system.
+            job['Program'] = '/redwood/bin/locationd'
+        elif not present(program):
+            continue
+        if not job.get('MachServices'):
             continue
         for key in ('RunAtLoad', 'KeepAlive', 'StartInterval', 'StartCalendarInterval', 'WatchPaths',
                     'QueueDirectories', 'StartOnMount', 'LaunchEvents'):
             job.pop(key, None)
         # Without CommCenter, voicemail retries compete with the compositor for CPU time.
         if label == 'com.apple.voicemail.vmd' and 'CommCenter' in DENY:
-            job['Nice'] = max(job.get('Nice', 0), 10)
+            continue
         job['StandardErrorPath'] = '/dev/console'
         if label in oslog:
             job.setdefault('EnvironmentVariables', {})['OS_ACTIVITY_DT_MODE'] = 'YES'

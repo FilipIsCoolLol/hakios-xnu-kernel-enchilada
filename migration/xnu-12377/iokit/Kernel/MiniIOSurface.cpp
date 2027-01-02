@@ -77,7 +77,12 @@ enum {
 	kSurfaceMethodQueryTransactionList = 58,        /* in: surface, the list's address, its room, 2 more; out: 3 counts */
 };
 
-#define VALUE_HEADER    12      /* the header of a request about values, and of a copy's reply (see returnSeed) */
+/* Use the ABI of the userspace paired with this kernel, independent of the kernel's SDK. */
+#ifdef HAKIOS_IOS16_SURFACE_VALUES
+#define VALUE_HEADER    8
+#else
+#define VALUE_HEADER    12
+#endif
 
 /* IOConnectTrap indices */
 enum {
@@ -2172,11 +2177,11 @@ IOSurfaceRootUserClient::methodRemoveValue(IOExternalMethodArguments * args, con
 	return ret == kIOReturnSuccess ? returnSeed(args, seed) : ret;
 }
 
-/* The reply: 4 bytes unused, the seed, 4 bytes unused, then the serialized value (a dictionary when all were asked for). */
+/* The reply has the seed at offset 4 and the serialized value after VALUE_HEADER. */
 IOReturn
 IOSurfaceRootUserClient::methodCopyValue(IOExternalMethodArguments * args, const uint8_t * in, size_t inSize)
 {
-	uint32_t sid, header[VALUE_HEADER / 4] = { 0, 0, 0 };
+	uint32_t sid, header[VALUE_HEADER / sizeof(uint32_t)] = {};
 	struct minisurf_client_ref * ref;
 	OSSerialize * s = NULL;
 	IOReturn ret = kIOReturnNotFound;

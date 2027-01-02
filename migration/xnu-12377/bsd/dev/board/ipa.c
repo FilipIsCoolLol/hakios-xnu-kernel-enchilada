@@ -66,9 +66,11 @@ static LCK_MTX_DECLARE(ipa_lock, &ipa_lock_group);
 #define IPA_REGS_SIZE           0x1000
 #define GSI_FROM                0xc000          /* what is used of the GSI's registers: from the inter-EE masks (0xc020) to the scratch (0x12400) */
 #define GSI_SIZE                0x7000
+#define GSI_351_EE_SHIFT        0xd000
 
 static uint64_t ipa_regs_phys = IPA_REGS_PHYS_DEFAULT, gsi_phys = GSI_PHYS_DEFAULT;
 static vm_offset_t ipa_regs, gsi_regs;         /* gsi_regs maps gsi_phys + GSI_FROM */
+static bool ipa351;
 
 static inline uint32_t
 ipa_rd(uint32_t offset)
@@ -84,15 +86,22 @@ ipa_wr(uint32_t offset, uint32_t value)
 }
 
 static inline uint32_t
+gsi_offset(uint32_t offset)
+{
+	/* On GSI 1.3 only execution-environment registers move. */
+	return offset - GSI_FROM + (ipa351 && offset >= 0xf000 ? GSI_351_EE_SHIFT : 0);
+}
+
+static inline uint32_t
 gsi_rd(uint32_t offset)
 {
-	return *(volatile uint32_t *)(gsi_regs + (offset - GSI_FROM));
+	return *(volatile uint32_t *)(gsi_regs + gsi_offset(offset));
 }
 
 static inline void
 gsi_wr(uint32_t offset, uint32_t value)
 {
-	*(volatile uint32_t *)(gsi_regs + (offset - GSI_FROM)) = value;
+	*(volatile uint32_t *)(gsi_regs + gsi_offset(offset)) = value;
 	__asm__ volatile ("dsb sy" ::: "memory");
 }
 
@@ -104,6 +113,7 @@ gsi_wr(uint32_t offset, uint32_t value)
 #define CH_DOORBELL(c)          (0x11000 + 8 * (c))
 #define EV_DOORBELL(e)          (0x11100 + 8 * (e))
 #define GSI_STATUS              0x12000
+_Static_assert(GSI_PHYS_DEFAULT + GSI_STATUS + GSI_351_EE_SHIFT == 0x01e23000, "SDM845 GSI EE0 status");
 #define CH_CMD                  0x12008
 #define EV_CH_CMD               0x12010
 #define CNTXT_TYPE_IRQ          0x12080
@@ -246,6 +256,22 @@ static struct channel lan_rx = { "lan-rx", 14, 1, 9, false, false, false, true, 
 static struct channel modem_tx = { "modem-tx", 2, 2, 2, true, false, true, false, false, 64, 16, 2048 };
 static struct channel modem_rx = { "modem-rx", 7, 3, 16, false, false, true, true, true, 64, 9, RECEIVE_BUFFER };
 static struct channel *channels[] = { &command, &lan_rx, &modem_tx, &modem_rx };
+
+void
+hakios_ipa_use_351(void)
+{
+	ipa351 = true;
+	command.id = 4;
+	command.endpoint = 5;
+	command.slots = 64;
+	lan_rx.id = 5;
+	lan_rx.tlv = 8;
+	modem_tx.id = 3;
+	modem_rx.id = 6;
+	modem_rx.endpoint = 10;
+	modem_rx.tlv = 8;
+}
+
 #define AGGR_LIMIT_KB           12              /* the IPA closes a receive buffer once this much is in it (a page holds another 4 KB packet) */
 #define AGGR_TIME_TICKS         5               /* ... or after 5 ticks of the first pulse generator: 500 us (TIMERS_PULSE_GRAN_CFG gran 0 = 100 us) */
 
@@ -386,6 +412,15 @@ channel_setup(struct channel *ch)
 	gsi_wr(CH_CNTXT(c, 1), ch->slots * ELEMENT_SIZE);
 	gsi_wr(CH_CNTXT(c, 2), (uint32_t)ch->tre_ring.phys);
 	gsi_wr(CH_CNTXT(c, 3), (uint32_t)(ch->tre_ring.phys >> 32));
+	if (ipa351) {
+		/* GSI 1.3 uses the doorbell engine and the earlier GPI scratch layout. */
+		gsi_wr(CH_QOS(c), (ch->command ? 0xf : 0) | 1u << 9);
+		gsi_wr(CH_SCRATCH(c, 0), 0);
+		gsi_wr(CH_SCRATCH(c, 1), 0);
+		gsi_wr(CH_SCRATCH(c, 2), (ch->tlv * ELEMENT_SIZE) << 16);
+		gsi_wr(CH_SCRATCH(c, 3), (gsi_rd(CH_SCRATCH(c, 3)) & 0xffff) | (2 * ELEMENT_SIZE) << 16);
+		return true;
+	}
 	/* QOS: the command channel gets the lowest round-robin weight and no escape buffer; the doorbell counts bytes */
 	value = (ch->command ? 0xf : 0) | (ch->command ? 0 : 1u << 10 /* PREFETCH_MODE: escape buffer only */) | 1u << 24;
 	gsi_wr(CH_QOS(c), value);
@@ -397,12 +432,15 @@ channel_setup(struct channel *ch)
 	return true;
 }
 
-/* As Linux's ipa_endpoint_program() for IPA 4.11, with no checksum offload and no status. */
+/* AP endpoints use plain QMAP, without checksum offload or status packets. */
 static void
 endpoint_program(const struct channel *ch)
 {
 	uint32_t ep = ch->endpoint, value;
 
+	if (ipa351) {
+		ipa_wr(0x800 + 0x70 * ep, 0);           /* ENDP_INIT_CTRL: clear suspend and delay. */
+	}
 	ipa_wr(ENDP_INIT_CFG(ep), 0);                   /* no fragment or checksum offload */
 	ipa_wr(ENDP_INIT_NAT(ep), 0);                   /* NAT bypassed */
 	value = 0;
@@ -429,8 +467,12 @@ endpoint_program(const struct channel *ch)
 		ipa_wr(ENDP_INIT_MODE(ep), ch->command ? 3 | (uint32_t)lan_rx.endpoint << 4 : 0);
 	}
 	if (!ch->to_ipa && ch->aggregate) {
-		value = 1 /* AGGR_EN: aggregate */ | 4u << 2 /* AGGR_TYPE: generic */ | AGGR_LIMIT_KB << 5 | AGGR_TIME_TICKS << 12 |
-		    (ch->close_eof ? 1u << 23 /* SW_EOF_ACTIVE */ : 0);
+		value = 1 /* AGGR_EN: aggregate */ | 4u << 2 /* AGGR_TYPE: generic */ | AGGR_LIMIT_KB << 5;
+		/* One 500 us tick on IPA 3.5.1. */
+		value |= ipa351 ? 1u << 10 : AGGR_TIME_TICKS << 12;
+		if (ch->close_eof) {
+			value |= 1u << (ipa351 ? 21 : 23);    /* SW_EOF_ACTIVE */
+		}
 	} else if (ch->to_ipa && ch->qmap) {
 		value = 2 /* AGGR_EN: deaggregate */ | 6u << 2 /* AGGR_TYPE: QCMAP */;
 	} else {
@@ -442,9 +484,10 @@ endpoint_program(const struct channel *ch)
 	} else {
 		ipa_wr(ENDP_INIT_DEAGGR(ep), 0);
 	}
-	ipa_wr(ENDP_INIT_RSRC_GRP(ep), 0);              /* resource group 0: UL/DL (the only one with limits) */
+	ipa_wr(ENDP_INIT_RSRC_GRP(ep), ipa351 ? 1 : 0); /* UL/DL resource group */
 	if (ch->to_ipa) {
-		ipa_wr(ENDP_INIT_SEQ(ep), ch->command ? 0 /* DMA */ : 4 /* 2_PASS_SKIP_LAST_UC */);
+		ipa_wr(ENDP_INIT_SEQ(ep), ch->command ? 0 /* DMA */ : 4 /* 2_PASS_SKIP_LAST_UC */ |
+		    (ipa351 ? 8u << 8 /* DMA_PARSER */ : 0));
 	}
 	ipa_wr(ENDP_STATUS(ep), 0);                     /* no status packets */
 }
@@ -602,7 +645,7 @@ tables_setup(void)
 	} headers;
 
 	t[0] = 0;                                       /* the zero rule */
-	t[1] = FILTERED_ENDPOINTS << 1;                 /* the filter bitmap */
+	t[1] = (ipa351 ? (1ull << 2) | (1ull << 3) | (1ull << 6) : FILTERED_ENDPOINTS) << 1;
 	for (unsigned n = 0; n < ROUTE_ENTRIES; n++) {
 		t[2 + n] = table.phys;
 	}
@@ -614,12 +657,12 @@ tables_setup(void)
 		return false;
 	}
 	headers.hdr_table_addr = zero.phys;
-	headers.flags = 0x440 | (mem_offset + 0x688) << 12;
+	headers.flags = (ipa351 ? 0x140 : 0x440) | (mem_offset + 0x688) << 12;
 	headers.reserved = 0;
 	if (!ipa_command("header table init", IPA_CMD_HDR_INIT_LOCAL, &headers, sizeof(headers))) {
 		return false;
 	}
-	ipa_wr(IPA_FILT_ROUT_HASH_FLUSH, 0x1111);      /* the hashed tables' caches, flushed */
+	ipa_wr(ipa351 ? 0x90 : IPA_FILT_ROUT_HASH_FLUSH, 0x1111);
 	return true;
 }
 
@@ -775,7 +818,7 @@ void
 hakios_ipa_modem_endpoints(uint32_t *to_modem, uint32_t *from_modem)
 {
 	*to_modem = modem_tx.endpoint;          /* 2: what Linux exports as modem/tx_endpoint_id */
-	*from_modem = modem_rx.endpoint;        /* 16: modem/rx_endpoint_id */
+	*from_modem = modem_rx.endpoint;
 }
 
 bool
@@ -858,7 +901,7 @@ hakios_ipa_data_setup(void)
 		PE_parse_boot_argn("soc_ipa_base", &ipa_regs_phys, sizeof(ipa_regs_phys));
 		PE_parse_boot_argn("soc_gsi_base", &gsi_phys, sizeof(gsi_phys));
 		ipa_regs = ml_io_map(ipa_regs_phys, IPA_REGS_SIZE);
-		gsi_regs = ml_io_map(gsi_phys + GSI_FROM, GSI_SIZE);
+		gsi_regs = ml_io_map(gsi_phys + GSI_FROM, GSI_SIZE + (ipa351 ? GSI_351_EE_SHIFT : 0));
 	}
 	if (ipa_regs == 0 || gsi_regs == 0) {
 		printf("ipa: the registers cannot be mapped: no data path\n");

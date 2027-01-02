@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the production snapshot implementation on a disposable host tree."""
-import fcntl, hashlib, os, pathlib, shutil, subprocess, tempfile, unittest
+import fcntl, hashlib, os, pathlib, shutil, subprocess, tempfile, time, unittest
 BINARY = os.environ.get('PROC_STORE_TEST_BINARY', '/tmp/hakios-procursus-store-test')
 class Persistence(unittest.TestCase):
  def setUp(self):
@@ -32,6 +32,7 @@ class Persistence(unittest.TestCase):
   self.assertEqual(a.stat().st_uid,os.getuid())
   self.assertEqual(os.readlink(self.live/'usr/bin/dpkg-link'),'dpkg')
   self.assertTrue((self.live/'Applications/Demo.app/Info.plist').is_file())
+  self.assertEqual((self.live/'etc/apt/apt.conf.d/99hakios-rootless-space').read_text(), 'Dir::Usr "/var/jb/usr";\n')
   self.assertEqual(os.readlink(self.live/'bootstrap-link'),'/private/preboot/jb/original')
   self.assertTrue(__import__('stat').S_ISFIFO((self.live/'named-pipe').stat().st_mode))
   if self.xattr:self.assertEqual(os.getxattr(a,'user.hakios-test'),b'attribute')
@@ -56,6 +57,43 @@ class Persistence(unittest.TestCase):
   with open(self.live/'Library/dpkg/lock','w') as f:
    fcntl.lockf(f,fcntl.LOCK_EX|fcntl.LOCK_NB);self.run_store('save',1)
   self.assertFalse((self.store/'procursus.current').exists())
+ def test_restart_cleans_interrupted_staging_without_losing_current(self):
+  self.run_store('save');current=self.store/'procursus.current';old=current.read_bytes()
+  for name in ('pending.123','previous.123'):(self.store/name).write_bytes(b'interrupted')
+  self.run_store('save',1,HAKIOS_PROC_FAIL_COMMIT='1')
+  self.assertEqual(current.read_bytes(),old)
+  self.assertFalse((self.store/'pending.123').exists())
+  self.assertFalse((self.store/'previous.123').exists())
+ def test_watcher_saves_idle_prefix_edits_on_timer(self):
+  current = self.store/'procursus.current'
+  previous = self.store/'procursus.previous'
+  preference = self.live/'etc/test-preference'
+  preference.write_text('default')
+
+  def wait_for(condition):
+   deadline = time.monotonic() + 10
+   while not condition():
+    self.assertLess(time.monotonic(), deadline)
+    time.sleep(0.05)
+
+  with subprocess.Popen([BINARY,'watch'],env=self.env,stderr=subprocess.DEVNULL) as watcher:
+   try:
+    wait_for(current.is_file)
+    original = current.read_bytes()
+    time.sleep(5)
+    self.assertFalse(previous.exists(), 'an idle timer rotated the same snapshot')
+    with open(self.live/'Library/dpkg/lock','r+') as lock:
+     fcntl.lockf(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+     preference.write_text('updated')
+     time.sleep(5)
+     self.assertEqual(current.read_bytes(),original)
+    wait_for(lambda: current.read_bytes() != original)
+    self.assertEqual(previous.read_bytes(),original)
+   finally:
+    watcher.terminate()
+  self.clean_boot()
+  self.run_store('restore')
+  self.assertEqual(preference.read_text(),'updated')
  def test_empty_package_database_does_not_replace_snapshot(self):
   self.run_store('save');old=(self.store/'procursus.current').read_bytes()
   (self.live/'Library/dpkg/status').write_text('')
@@ -68,7 +106,7 @@ class Persistence(unittest.TestCase):
   data=io.BytesIO()
   with tarfile.open(fileobj=data,mode='w',format=tarfile.PAX_FORMAT) as tar:
    for name,kind,target in entries:
-    info=tarfile.TarInfo(name);info.mode=0o644
+    info=tarfile.TarInfo(name);info.mode=0o644;info.uid=os.getuid();info.gid=os.getgid()
     if kind=='symlink':info.type=tarfile.SYMTYPE;info.linkname=target;tar.addfile(info)
     else:info.size=4;tar.addfile(info,io.BytesIO(b'evil'))
   payload=data.getvalue();self.store.mkdir(exist_ok=True)

@@ -37,9 +37,13 @@
 #define HAKIOS_MOTION_STEPS     5
 #define HAKIOS_MOTION_PICKUP    6
 #define HAKIOS_MOTION_SENSORS   7
+#define HAKIOS_SSC_ROTATION     7
+#define HAKIOS_SSC_GAME_ROTATION 8
+#define HAKIOS_SSC_MAG_CAL      9
+#define HAKIOS_SSC_STREAMS     10
 
 struct hakios_motion_sample {
-	uint64_t time;                  /* mach_absolute_time() when the kernel had it */
+	uint64_t time;                  /* sample time in mach_absolute_time() units */
 	uint64_t hub_time;              /* the hub's own stamp (its timer: 19.2 MHz) */
 	uint32_t v[3];                  /* x, y, z: float bits */
 	int32_t accuracy;
@@ -57,17 +61,36 @@ struct hakios_motion {
 /*
  * sysctl kern.hakios.motion_ring: the last HAKIOS_MOTION_RING samples of each sensor, every one (the latest alone loses
  * those that come between two reads: a fusion of the gyroscope's and the accelerometer's wants them all, each at its
- * own time). Sample number c of sensor s is in sample[s][c % HAKIOS_MOTION_RING] while count[s] - c < HAKIOS_MOTION_RING.
+ * own time). Sample number c is in sample[s][(c - 1) % HAKIOS_MOTION_RING] while count[s] - c < HAKIOS_MOTION_RING.
  */
 #define HAKIOS_MOTION_RING      32
 struct hakios_motion_ring {
 	uint32_t version;               /* HAKIOS_MOTION_VERSION */
 	uint32_t count[HAKIOS_MOTION_SENSORS];
 	struct {
-		uint64_t time;          /* mach_absolute_time() when the kernel had it */
+		uint64_t time;          /* sample time in mach_absolute_time() units */
 		uint32_t v[3];
 		int32_t accuracy;
 	} sample[HAKIOS_MOTION_SENSORS][HAKIOS_MOTION_RING];
+};
+
+/* kern.hakios.attitude. Separate from the established motion and ring ABIs. */
+struct hakios_attitude {
+	uint32_t version;
+	uint32_t found, streaming;      /* bits follow the HAKIOS_SSC_* indices */
+	uint32_t reserved;
+	struct {
+		uint64_t time;
+		uint32_t quaternion[4]; /* SSC x, y, z, w float bits (ENU world to device) */
+		int32_t accuracy;
+		uint32_t count;
+	} sample[2];                        /* magnetic rotation, then arbitrary-yaw rotation */
+};
+
+/* kern.hakios.mag_calibration. Optional vectors contain IEEE float bits. */
+struct hakios_mag_calibration {
+	uint32_t version, accuracy, fields; /* fields: bias, scale, matrix in bits 0..2 */
+	uint32_t bias[3], scale[3], matrix[9];
 };
 
 #ifdef KERNEL

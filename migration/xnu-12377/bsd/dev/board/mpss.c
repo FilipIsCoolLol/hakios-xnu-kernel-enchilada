@@ -83,6 +83,7 @@
 #ifdef HAKIOS_WCN3990
 extern void hakios_enchilada_mpss_stop(void);
 extern void hakios_enchilada_mpss_quiesce(void);
+extern const struct hakios_qrtr_ops *hakios_enchilada_mpss_qrtr(void);
 static bool
 mpss_is_enchilada(void)
 {
@@ -6696,6 +6697,16 @@ gnss_xtra_advance(void)
 static void
 gnss_advance(void)
 {
+#ifdef HAKIOS_WCN3990
+	/* On Enchilada, the already-running step-10 QRTR link provides LOC. */
+	if (!loc_opened && gnss_wanted && mpss_is_enchilada()) {
+		const struct hakios_qrtr_ops *transport = hakios_enchilada_mpss_qrtr();
+		if (transport != NULL && hakios_loc_client_open(&loc, transport, loc_changed, NULL) == 0) {
+			loc_opened = true;
+			printf("loc: attached the Enchilada modem's QRTR transport\n");
+		}
+	}
+#endif
 	if (!loc_opened || !loc.connected) {
 		gnss_xtra_asked = false;
 		return;
@@ -6734,12 +6745,28 @@ gnss_advance(void)
 	}
 }
 
+static bool
+gnss_user_allowed(void)
+{
+#ifdef HAKIOS_WCN3990
+	/* CoreLocation owns app access to position. UID 267 is iOS's _gpsd. */
+	if (mpss_is_enchilada()) {
+		kauth_cred_t cred = kauth_cred_get();
+		return kauth_cred_getuid(cred) == 267 || suser(cred, NULL) == 0;
+	}
+#endif
+	return true;
+}
+
 static int
 sysctl_gnss SYSCTL_HANDLER_ARGS
 {
 	struct hakios_gnss_fix fix;
 
 #pragma unused(oidp, arg1, arg2)
+	if (!gnss_user_allowed()) {
+		return EPERM;
+	}
 	if (!loc_opened || !loc.connected) {
 		return ENODEV;
 	}
@@ -6750,21 +6777,42 @@ sysctl_gnss SYSCTL_HANDLER_ARGS
 	return SYSCTL_OUT(req, &fix, sizeof(fix));
 }
 
+#ifdef HAKIOS_WCN3990
+static bool nas_start(void);
+#endif
+static volatile bool nas_wanted, nas_runs;
+
 static int
 sysctl_gnss_run SYSCTL_HANDLER_ARGS
 {
 	int value = gnss_wanted, error;
 
 #pragma unused(oidp, arg1, arg2)
+#ifdef HAKIOS_WCN3990
+	if (mpss_is_enchilada() && (!option("enchilada_gnss") || option("gnss"))) {
+		return ENODEV;
+	}
+#endif
+	if (req->newptr != USER_ADDR_NULL && !gnss_user_allowed()) {
+		return EPERM;
+	}
 	error = sysctl_handle_int(oidp, &value, 0, req);
 	if (error != 0 || req->newptr == USER_ADDR_NULL) {
 		return error;
 	}
+	lck_mtx_lock(&gnss_lock);
+#ifdef HAKIOS_WCN3990
+	if (value != 0 && mpss_is_enchilada() && !nas_runs && !nas_start()) {
+		lck_mtx_unlock(&gnss_lock);
+		return EIO;
+	}
+#endif
 	if (gnss_wanted && value == 0) {
 		gnss_linger_until = now_us() + GNSS_LINGER_US;
 	}
 	gnss_wanted = value != 0;
 	gnss_poke = true;
+	lck_mtx_unlock(&gnss_lock);
 	return 0;
 }
 
@@ -6776,6 +6824,9 @@ sysctl_gnss_inject SYSCTL_HANDLER_ARGS
 	int error;
 
 #pragma unused(oidp, arg1, arg2)
+	if (!gnss_user_allowed()) {
+		return EPERM;
+	}
 	if (req->newptr == USER_ADDR_NULL) {
 		return EINVAL;
 	}
@@ -6899,8 +6950,6 @@ SYSCTL_PROC(_kern_hakios, OID_AUTO, gnss_inject, CTLTYPE_OPAQUE | CTLFLAG_WR | C
     sysctl_gnss_inject, "S,hakios_gnss_hint", "help for the receiver: a rough position or the time (struct hakios_gnss_hint, version 1)");
 
 /* With modem=1: NAS asked every two seconds while the modem runs, on a thread of its own. */
-static volatile bool nas_wanted, nas_runs;
-
 static void
 nas_thread(__unused void *parameter, __unused wait_result_t result)
 {
@@ -6922,7 +6971,7 @@ nas_thread(__unused void *parameter, __unused wait_result_t result)
 	thread_terminate(current_thread());
 }
 
-static void
+static bool
 nas_start(void)
 {
 	thread_t thread;
@@ -6930,14 +6979,14 @@ nas_start(void)
 	nas_wanted = nas_runs = true;
 	if (kernel_thread_start(nas_thread, NULL, &thread) != KERN_SUCCESS) {
 		nas_wanted = nas_runs = false;
-		return;
+		return false;
 	}
 	thread_deallocate(thread);
+	return true;
 }
 
-/* The questions end before the link does. */
 static void
-nas_stop(void)
+nas_stop_polling(void)
 {
 	if (nas_runs) {
 		nas_wanted = false;
@@ -6945,10 +6994,11 @@ nas_stop(void)
 			sleep_ms(1);
 		}
 	}
-	if (nas_opened) {
-		hakios_nas_client_close(&nas);
-		nas_opened = false;
-	}
+}
+
+static void
+loc_close(void)
+{
 	if (loc_opened) {
 		if (loc.running) {
 			(void)hakios_loc_client_stop(&loc);
@@ -6956,6 +7006,18 @@ nas_stop(void)
 		hakios_loc_client_close(&loc);
 		loc_opened = false;
 	}
+}
+
+/* The questions end before the link does. */
+static void
+nas_stop(void)
+{
+	nas_stop_polling();
+	if (nas_opened) {
+		hakios_nas_client_close(&nas);
+		nas_opened = false;
+	}
+	loc_close();
 	if (dms_port != NULL) {
 		qrtr_close(dms_port);
 		dms_port = NULL;
@@ -6991,6 +7053,8 @@ hakios_mpss_stop(void)
 {
 #ifdef HAKIOS_WCN3990
 	if (mpss_is_enchilada()) {
+		nas_stop_polling();
+		loc_close();
 		hakios_enchilada_mpss_stop();
 		return;
 	}

@@ -19,6 +19,7 @@
 #   xl stop             end the run in progress now (the kernel returns as when its time is up)
 #   xl hang             watchdog test: make the loader hang on purpose
 #   xl reboot           cold-reset the phone (back to Android)
+#   xl reboot bootloader  end the run cleanly, then enter stock fastboot (requires the updated Enchilada loader)
 #   xl reload           restart the phone into a freshly built loader (after changing xnuloader/)
 #   xl memmap           the phone's memory map as its firmware reports it
 #   xl state            where is the phone right now
@@ -282,8 +283,11 @@ run() { # run <oem command> <label>
 	# XL_REBOOT_AFTER=1: the run is over and the phone goes back to Android, which charges it. A phone left in the loader
 	# keeps its screen on and charges nothing, so a battery is flat by morning; for a run nobody waits for.
 	if [ -n "$XL_REBOOT_AFTER" ]; then
-		echo "xl: XL_REBOOT_AFTER: the phone goes back to Android (it charges there)"
-		fb reboot >/dev/null
+		(
+			flock -n 7 || exit 0    # an explicit bootloader request is waiting for this run to finish
+			echo "xl: XL_REBOOT_AFTER: the phone goes back to Android (it charges there)"
+			fb reboot >/dev/null
+		) 7>"$PHONE.bootloader"
 	fi
 }
 
@@ -370,6 +374,67 @@ not_anothers_run() { # not_anothers_run <command>
 	return 1
 }
 
+bootloader_mode() {
+	local output
+	output=$(FB_TIMEOUT=4 fb getvar is-userspace)
+	if grep -Eq '^is-userspace: yes[[:space:]]*$' <<<"$output"; then
+		echo fastbootd
+	elif grep -Eq '^is-userspace: no[[:space:]]*$' <<<"$output" ||
+		{ [[ $output == *'FAILED (remote:'* || $output == 'is-userspace:'* ]] &&
+		  FB_TIMEOUT=4 fb getvar product | grep -Eq '^product: (sdm845|enchilada)[[:space:]]*$' &&
+		  FB_TIMEOUT=4 fb getvar current-slot | grep -Eq '^current-slot: [ab][[:space:]]*$'; }; then
+		# Older OnePlus ABL builds may not have the is-userspace variable.
+		echo fastboot
+	fi
+}
+
+reboot_to_bootloader() (
+	local result deadline
+	flock -n 7 || { echo "xl: another bootloader request is in progress" >&2; return 1; }
+	case "$(state)" in
+	loader)
+		if ! fb getvar reboot-bootloader | grep -Eq '^reboot-bootloader: yes[[:space:]]*$'; then
+			echo "xl: the running loader needs the Enchilada reboot-to-fastboot update" >&2
+			return 1
+		fi
+		result=$(fb getvar result | sed -n 's/^result: //p')
+		if [[ $result == running* ]]; then
+			fb oem stop || return 1
+			deadline=$((SECONDS + 60))
+			while ((SECONDS < deadline)); do
+				result=$(FB_TIMEOUT=4 fb getvar result | sed -n 's/^result: //p')
+				case "$result" in ""|running*) sleep 1 ;; *) break ;; esac
+			done
+		fi
+		case "$result" in
+		idle|returned*|checkpoint*|selftest-ok*|not-started*) ;;
+		*) echo "xl: no orderly kernel return; leaving the phone alone (${result:-no reply})" >&2; return 1 ;;
+		esac
+		exec 8>"$PHONE.run"
+		flock -w 20 8 || { echo "xl: the run is still finishing" >&2; return 1; }
+		fb reboot bootloader || return 1 ;;
+	android) adb reboot bootloader || return 1 ;;
+	fastboot)
+		case "$(bootloader_mode)" in
+		fastboot) echo "xl: already in bootloader fastboot"; return 0 ;;
+		fastbootd) fb reboot bootloader || return 1 ;;
+		*) echo "xl: could not identify the fastboot mode" >&2; return 1 ;;
+		esac ;;
+	*) echo "xl: no phone connected" >&2; return 1 ;;
+	esac
+	deadline=$((SECONDS + 45))
+	while ((SECONDS < deadline)); do
+		if in_fastboot && [ "$(bootloader_mode)" = fastboot ]; then
+			rm -f "$PHONE.ramdisk" "$PHONE.ran"
+			echo "xl: phone is in bootloader fastboot"
+			return 0
+		fi
+		sleep 1
+	done
+	echo "xl: bootloader fastboot did not reconnect" >&2
+	return 1
+) 7>"$PHONE.bootloader"
+
 # While a run is in progress the loader takes only what does not disturb the kernel: state, screenshot,
 # log, stop, reboot. Anything else would wait for nothing.
 case "$1" in
@@ -392,7 +457,12 @@ log) enter && fb oem log >/dev/null && fetch_log logs/loader.log && cat logs/loa
 stop) not_anothers_run stop && fb oem stop | grep -q OKAY && echo "xl: asked the kernel to come back" ;;
 memmap) enter && fb oem memmap >/dev/null && fb oem log >/dev/null && fetch_log logs/loader.log && sed -n '/^memory map/,$p' logs/loader.log ;;
 hang) enter && fb oem hang; echo "xl: waiting for the watchdog..."; t0=$(date +%s); wait_for android 150 && echo "xl: back in Android after $(( $(date +%s) - t0 )) s" || echo "xl: not back (state: $(state))" ;;
-reboot) not_anothers_run reboot && fb reboot ;;
+reboot)
+	case "$#:${2:-}" in
+	1:) not_anothers_run reboot && fb reboot ;;
+	2:bootloader|2:fastboot) not_anothers_run "reboot $2" && reboot_to_bootloader ;;
+	*) echo "usage: xl reboot [bootloader]" >&2; exit 2 ;;
+	esac ;;
 reload) [ "$(state)" = loader ] && { fb reboot >/dev/null; wait_for android 120; }; enter && echo "xl: loader is up" ;;
 state) state ;;
 *) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" ;;

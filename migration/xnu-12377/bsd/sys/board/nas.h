@@ -8,11 +8,12 @@
 
 struct hakios_nas_state {
 	bool registered;
+	bool packet_attached;
 	bool has_signal;
 	uint8_t radio_interface; /* QMI NAS: 4 GSM, 5 UMTS, 8 LTE, 12 NR */
 	int16_t dbm;            /* LTE/NR RSRP; GSM/UMTS RSSI */
 	uint8_t bars;           /* 0 until registration and a valid signal reading */
-	uint16_t mcc, mnc;      /* the current PLMN (serving system TLV 0x10); 0: none told */
+	uint16_t mcc, mnc;       /* the current PLMN (serving system TLV 0x12); 0: none told */
 	char operator_name[32]; /* its description, as the network gives it; "" when none */
 	bool has_tz;
 	int8_t tz_quarters;
@@ -43,6 +44,7 @@ int hakios_nas_client_open(struct hakios_nas_client *client, const struct hakios
     void (*changed)(void *, const struct hakios_nas_state *), void *context);
 /* Get Serving System and Get Signal Info. Poll regularly until indications are configured. */
 int hakios_nas_client_poll(struct hakios_nas_client *client);
+int hakios_nas_client_register(struct hakios_nas_client *client);
 void hakios_nas_client_close(struct hakios_nas_client *client);
 
 #endif

@@ -21,6 +21,9 @@
 
 /* ---- hakios_ipa.c: the IPA's endpoints for this processor ---- */
 
+/* Select the SDM845 register layout before setting up the data path. */
+void hakios_ipa_use_351(void);
+
 /*
  * Set up this processor's channels and endpoints; before the modem starts, with the IPA's clock on,
  * its firmware running and its SMMU context in place (the modem driver's doing). False: no data
@@ -53,7 +56,7 @@ void hakios_ipa_modem_endpoints(uint32_t *to_modem, uint32_t *from_modem);
  */
 void hakios_cell_session(bool up, uint32_t address, uint32_t mask, uint32_t gateway, uint32_t dns1, uint32_t dns2, uint32_t mtu);
 /* Make en1 on the IPA's data path once hakios_ipa_data_setup() has succeeded. */
-void hakios_cell_attach(void);
+bool hakios_cell_attach(void);
 
 #endif /* KERNEL */
 #endif /* _SYS_HAKIOS_IPA_H_ */

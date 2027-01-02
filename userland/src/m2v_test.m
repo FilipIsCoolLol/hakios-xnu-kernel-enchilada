@@ -18,12 +18,40 @@
 #include <unistd.h>
 
 id native_bridge_metal_open(const char *loader, const char *cache, uint64_t registryID, void (*missing)(const char *, const char *));
+id native_bridge_metal_library_with_air(const void *bytes, size_t length);
+const void *nmb_function_constant_air(size_t *length);
 size_t native_bridge_metal_status(char *out, size_t size);
 size_t native_bridge_metal_telemetry(char *out, size_t size);
 uint64_t native_bridge_metal_first_problem(char *out, size_t size);
 
 #define TURNIP "/redwood/lib/libvulkan_freedreno.dylib"
 #define CACHE "/private/var/tmp/m2v"
+
+@interface NSObject (PipelineLibraryTest)
+- (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values
+		       pipelineLibrary:(id)pipelineLibrary error:(NSError **)error;
+@end
+
+static BOOL
+pipeline_library_function(id<MTLDevice> device)
+{
+	size_t length = 0;
+	const void *air = nmb_function_constant_air(&length);
+	id library = native_bridge_metal_library_with_air(air, length);
+	id cache = [NSObject new];
+	NSError *error = nil;
+	if (![library newFunctionWithName:@"fcfold" constantValues:nil pipelineLibrary:cache error:&error] || error)
+		return NO;
+	if ([library newFunctionWithName:@"absent_function" constantValues:nil pipelineLibrary:cache error:&error] || !error)
+		return NO;
+	MTLFunctionConstantValues *values = [MTLFunctionConstantValues new];
+	int mode = 2;
+	[values setConstantValue:&mode type:MTLDataTypeInt atIndex:0];
+	id<MTLFunction> function = [library newFunctionWithName:@"fcfold" constantValues:values pipelineLibrary:cache error:&error];
+	if (!function || error)
+		return NO;
+	return [device newComputePipelineStateWithFunction:function error:&error] != nil && error == nil;
+}
 
 static double
 now_ms(void)
@@ -116,6 +144,10 @@ main(void)
 		}
 		printf("m2v_test: device \"%s\" (class %s) in %.1f ms\n", device.name.UTF8String,
 		    object_getClassName(device), now_ms() - t0);
+		if (!pipeline_library_function(device)) {
+			printf("m2v_test: pipeline-library function lookup or specialization failed\n");
+			return status(1);
+		}
 
 		id<MTLCommandQueue> queue = [device newCommandQueue];
 		const NSUInteger words = 1u << 20;

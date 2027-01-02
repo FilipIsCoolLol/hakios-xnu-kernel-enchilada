@@ -14,8 +14,13 @@ case "${1:-metal}" in
         IMAGE=$BUILD/loader-test/metal-submit-20261227/flashboot-submit.apfs
         PAYLOAD=$BUILD/loader-test/metal-ufs-motion-20261227/opengl-ufs-vbl-deadline-bt8.bin
         ;;
+    power)
+        LOADER=$BUILD/loader-test/enchilada-12377-ramboot-fastboot.img
+        IMAGE=$BUILD/loader-test/metal-submit-20261227/flashboot-submit.apfs
+        PAYLOAD=$BUILD/loader-test/ios-services-test/services-ios16-power-scaling.bin
+        ;;
     *)
-        echo "Usage: $0 [metal|opengl]" >&2
+        echo "Usage: $0 [metal|opengl|power]" >&2
         exit 2
         ;;
 esac

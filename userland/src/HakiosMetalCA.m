@@ -2139,9 +2139,10 @@ hm_metal2vulkan_requested(void)
 
 - (instancetype)initWithAcceleratorPort:(io_service_t)port
 {
-	/* (hakios) the window server alone is shown the device: every other client of this image's Metal (SpringBoard
-	 * through SiriUICore, mediaserverd, ...) finds pipeline libraries made for Apple's GPUs with no default.metallib
-	 * beside them and aborts, while without a device it takes the road it takes today. Boot-arg metal_all=1: all. */
+	bool poster_metal, maps_metal;
+
+	/* Keep Metal scoped because many clients ship GPU-specific pipeline libraries.
+	 * Wallpaper previews use PosterBoard and its CollectionsPoster extension on an OpenGL boot. */
 	{
 		char args[1024] = "";
 		size_t size = sizeof(args) - 1;
@@ -2150,19 +2151,22 @@ hm_metal2vulkan_requested(void)
 			args[0] = 0;
 		else
 			args[size < sizeof(args) ? size : sizeof(args) - 1] = 0;
+		poster_metal = hakios_poster_metal_requested(args);
+		maps_metal = hakios_maps_metal_requested(args, name);
 		if (!hakios_metal_process_allowed(args, name)) {
-			HM_ONCE("%s is not selected for Metal (metal_procs=NAME or metal_all=1)\n", name ? name : "?");
+			HM_ONCE("%s is not selected for Metal (poster_metal=1, maps_metal=1, metal_procs=NAME or metal_all=1)\n", name ? name : "?");
 			return nil;
 		}
 	}
 
 	/* (hakios) metal_m2v=1: the device is UniXNU's Metal on Vulkan instead (AdrenoMetal's frontend over metal2vulkan
 	 * over Turnip, tools/mk-m2v.sh; linked in by userland/build.sh M2V=1): its own objects, from the device down */
-	if (hm_metal2vulkan_requested() && native_bridge_metal_open == NULL) {
+	const bool wants_m2v = poster_metal || maps_metal || hm_metal2vulkan_requested();
+	if (wants_m2v && native_bridge_metal_open == NULL) {
 		hm_print("metal2vulkan was requested, but the bridge is not linked; device unavailable\n");
 		return nil;
 	}
-	if (native_bridge_metal_open != NULL && hm_metal2vulkan_requested()) {
+	if (wants_m2v) {
 		/* boot-arg tu_debug=FLAGS[,FLAGS]: Turnip's TU_DEBUG in the window server (sysmem, gmem, forcebin, ...) */
 		{
 			char args[1024] = "", value[64] = "";

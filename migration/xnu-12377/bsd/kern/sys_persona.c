@@ -39,12 +39,25 @@
 #include <kern/thread.h>
 #include <mach/thread_act.h>
 #include <mach/mach_types.h>
+#include <os/atomic_private.h>
+#include <pexpert/pexpert.h>
 
 #include <libkern/libkern.h>
 #include <IOKit/IOBSD.h>
 
 #define PERSONA_INFO_V1_SIZE offsetof(struct kpersona_info, persona_uid)
 #define PERSONA_INFO_V2_SIZE sizeof(struct kpersona_info)
+
+static uint32_t persona_allocation_calls;
+static uint32_t persona_type_lookups;
+extern void loader_log_line(const char *line);
+
+static bool
+persona_trace_enabled(void)
+{
+	uint32_t enabled = 0;
+	return PE_parse_boot_argn("pna", &enabled, sizeof(enabled)) && enabled == 1;
+}
 
 extern kern_return_t bank_get_bank_ledger_thread_group_and_persona(void *voucher,
     void *bankledger, void **banktg, uint32_t *persona_id);
@@ -465,7 +478,7 @@ out:
  * Syscall entry point / demux.
  */
 int
-persona(__unused proc_t p, struct persona_args *pargs, __unused int32_t *retval)
+persona(proc_t p, struct persona_args *pargs, __unused int32_t *retval)
 {
 	int error;
 	uint32_t op = pargs->operation;
@@ -503,6 +516,22 @@ persona(__unused proc_t p, struct persona_args *pargs, __unused int32_t *retval)
 	default:
 		error = ENOSYS;
 		break;
+	}
+
+	if (persona_trace_enabled()) {
+		char line[128];
+		if ((op == PERSONA_OP_ALLOC || op == PERSONA_OP_PALLOC) &&
+		    os_atomic_inc(&persona_allocation_calls, relaxed) <= 16) {
+			snprintf(line, sizeof(line), "persona: allocation by pid %d returned %d\n", proc_pid(p), error);
+			loader_log_line(line);
+		} else if (op == PERSONA_OP_FIND || op == PERSONA_OP_FIND_BY_TYPE) {
+			uint32_t lookups = os_atomic_inc(&persona_type_lookups, relaxed);
+			if (lookups == 1 || lookups % 16 == 0) {
+				snprintf(line, sizeof(line), "persona: lookup %u op %u by pid %d returned %d after %u allocation calls\n",
+				    lookups, op, proc_pid(p), error, os_atomic_load(&persona_allocation_calls, relaxed));
+				loader_log_line(line);
+			}
+		}
 	}
 
 	return error;

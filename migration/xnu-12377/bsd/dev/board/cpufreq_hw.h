@@ -90,4 +90,20 @@ cpufreq_hw_khz(uint32_t entry)
 	return (entry >> 30) ? CPUFREQ_HW_XO_KHZ * (entry & 0xff) : CPUFREQ_HW_ALTERNATE_KHZ;
 }
 
+/* Convert utilization at the current frequency into a request within the permitted rows. */
+static inline uint32_t
+cpufreq_hw_load_row(const uint32_t *khz, uint32_t current, uint32_t floor, uint32_t ceiling, uint32_t busy)
+{
+	if (busy >= 90) {
+		return ceiling;
+	}
+	uint32_t need = (uint32_t)((uint64_t)khz[current] * busy * 125 / 10000);
+	uint32_t row = floor;
+
+	while (row < ceiling && khz[row] < need) {
+		row++;
+	}
+	return row;
+}
+
 #endif /* _HAKIOS_CPUFREQ_HW_H */
