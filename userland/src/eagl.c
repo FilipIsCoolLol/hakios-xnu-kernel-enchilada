@@ -225,6 +225,9 @@ struct group_texture {
 static int group_vibrant_on = 1;        /* boot-arg glgroup=0 */
 static unsigned group_covered, group_laid, group_flattened;    /* (glframes=1) this frame's */
 
+#define STILL_LOOKS     30
+#define STILL_PARTS     8
+
 /* A texture that stands for an IOSurface. */
 struct image {
 	GLuint texture;
@@ -237,7 +240,7 @@ struct image {
 	bool alpha_first;               /* its pixels are opacity, blue, green, red in memory: see my_attachImage() */
 	bool painted;                   /* something has been drawn into it (it is a target in fact, not only in name) */
 	unsigned looked;                /* ... the frame in which that memory was last looked at, */
-	uint64_t sum;                   /* ... and what it added up to */
+	uint64_t sums[STILL_PARTS];      /* ... and the checksum of each part */
 	unsigned unchanged;             /* ... and how many looks in a row found it the same (surface_changed()) */
 	GLenum to, internal, format, type;
 	uint32_t plane, seed;
@@ -667,13 +670,9 @@ surface_shared(struct eagl *e, struct image *image)
  * if the sum has changed.
  * Most of them never change -- the wallpaper, the icons, the pictures CoreAnimation has made surfaces around
  * (MiniIOSurface's methodWrapClientImage) -- and adding all of them up every frame took more than half of the drawing
- * thread's time (glprof: the wallpaper alone is 11 MB). One that has been the same STILL_LOOKS looks in a row (about a
- * second) is looked at every STILL_EVERY frames only, each in a frame of its own (by its surface's number); the first
- * change seen returns it to checking every frame. A still picture that changes is seen within
- * STILL_EVERY frames; a picture that keeps changing is checked every frame.
+ * thread's time (glprof: the wallpaper alone is 11 MB). After STILL_LOOKS identical checks, spread the work over
+ * STILL_PARTS frames as on Fajita. A change returns the surface to a full check on every frame.
  */
-#define STILL_LOOKS     120
-#define STILL_EVERY     8
 static int still_seldom = 1;                    /* boot-arg glstill=0: every surface looked at every frame (for comparing) */
 
 static inline uint64_t
@@ -723,26 +722,37 @@ static bool
 surface_changed(struct eagl *e, struct image *image)
 {
 	IOSurfaceRef surface = image->surface;
-	size_t size = IOSurfaceGetBytesPerRow(surface) * (size_t)(image->height - 1) +
-	    (size_t)image->width * bytes_a_pixel(image->format, image->type);
 	const uint8_t *base = IOSurfaceGetBaseAddress(surface);
-	uint64_t sum;
+	bool changed = false;
 
-	if (image->looked == e->frames + 1 || base == NULL || IOSurfaceGetPlaneCount(surface) > 0) {
+	if (image->looked == e->frames + 1 || base == NULL || IOSurfaceGetPlaneCount(surface) > 0 ||
+	    image->width <= 0 || image->height <= 0) {
 		return false;
 	}
-	if (still_seldom && image->unchanged >= STILL_LOOKS && (e->frames + IOSurfaceGetID(surface)) % STILL_EVERY != 0) {
-		return false;
-	}
+	const size_t size = IOSurfaceGetBytesPerRow(surface) * (size_t)(image->height - 1) +
+	    (size_t)image->width * bytes_a_pixel(image->format, image->type);
+	const size_t part_size = ((size / STILL_PARTS + (size % STILL_PARTS != 0)) + 63) & ~(size_t)63;
+
 	image->looked = e->frames + 1;
-	sum = surface_checksum(base, size);
-	if (sum == image->sum) {
-		image->unchanged += image->unchanged < STILL_LOOKS;
-		return false;
+	if (still_seldom && image->unchanged >= STILL_LOOKS) {
+		const unsigned part = (e->frames + IOSurfaceGetID(surface)) % STILL_PARTS;
+		const size_t offset = part * part_size;
+
+		if (offset >= size || surface_checksum(base + offset, MIN(part_size, size - offset)) == image->sums[part]) {
+			return false;
+		}
 	}
-	image->sum = sum;
-	image->unchanged = 0;
-	return true;
+	for (unsigned part = 0; part < STILL_PARTS; part++) {
+		const size_t offset = part * part_size;
+		if (offset >= size) {
+			break;
+		}
+		const uint64_t sum = surface_checksum(base + offset, MIN(part_size, size - offset));
+		changed |= sum != image->sums[part];
+		image->sums[part] = sum;
+	}
+	image->unchanged = changed ? 0 : image->unchanged + (image->unchanged < STILL_LOOKS);
+	return changed;
 }
 
 /* Fill a texture, which is bound, from its IOSurface, unless it is the surface. */

@@ -97,6 +97,9 @@
 static uint32_t level;
 static bool broken, leaving;
 
+extern void hakios_enchilada_camera_init(void);
+extern void hakios_enchilada_camera_quiesce(void);
+
 HAKIOS_DEFINE_SAY(!leaving && ml_get_interrupts_enabled())
 
 #include "mmio.h"
@@ -4355,6 +4358,12 @@ void
 hakios_camera_init(void)
 {
 	thread_t thread;
+	const struct hakios_board *board = hakios_board();
+
+	if (board != NULL && board->name != NULL && strcmp(board->name, "enchilada") == 0) {
+		hakios_enchilada_camera_init();
+		return;
+	}
 
 	if (!PE_parse_boot_argn("cam", &level, sizeof(level)) || level == 0) {
 		return;
@@ -4414,6 +4423,7 @@ hakios_camera_init(void)
 void
 hakios_camera_quiesce(void)
 {
+	hakios_enchilada_camera_quiesce();
 	if (level < 2 || tlmm == 0) {
 		return;
 	}

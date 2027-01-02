@@ -289,6 +289,7 @@ extern "C" void loader_screen_shown(uint64_t phys);
 extern "C" void loader_screen_shown_frame(uint64_t phys, uint32_t width, uint32_t height, uint32_t stride);
 extern "C" void hakios_mmio_watch(const char * name, uint32_t phys);
 extern "C" void hakios_cpufreq_hint(void);   /* board/adreno.c: "THE BUS HUNG" */
+extern "C" void hakios_thermal_frame_hint(uint64_t now);
 #define CTL_INTF_FLUSH          0x110
 #define CTL_FLUSH_INTF          (1u << 31)              /* (dpu_hw_ctl.c: INTF_IDX, with CTL_INTF_FLUSH's bit for the interface) */
 class IOMobileFramebuffer;
@@ -2684,6 +2685,7 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
 	unsigned shownSlots[SWAP_LAYERS];
 	unsigned stillStale = 0;
 	bool report;
+	hakios_thermal_frame_hint(began);
 
 	/*
 	 * A swap can come before the GPU work that draws its surface has reached the kernel (the render server swaps once its

@@ -79,6 +79,7 @@ extern int hakios_scmi_perf_set(unsigned domain, uint32_t level);
 #define TSENS_STATUS(sensor)    (0xa0 + 4 * (sensor))
 #define ECO_ACTIVE_MS           50
 #define ECO_IDLE_MS             200
+#define ECO_FRAME_GAP_MS        45
 #define ECO_CLUSTERS            2
 #define ECO_CORES               4
 static const struct cpufreq_hw_layout *layout = &cpufreq_hw_layouts[HAKIOS_CPUFREQ_EPSS];  /* (the board's, at the start) */
@@ -107,7 +108,7 @@ static uint32_t enchilada_saved_rows[2];
 static unsigned enchilada_missing_cpu_sensors;
 static bool eco_active;
 static bool eco_busy;
-static uint64_t eco_hint_span, eco_touch_seen;
+static uint64_t eco_hint_span, eco_frame_gap, eco_frame_hint, eco_activity_seen;
 static struct eco_group {
 	uint64_t before[ECO_CORES], sampled_at;
 	uint32_t core_mask, khz[CPUFREQ_HW_ROWS], floor, quiet_row;
@@ -297,11 +298,12 @@ eco_init(void)
 		    group->enabled ? "enabled" : "unavailable with this frequency table", group->count, physical);
 	}
 	nanoseconds_to_absolutetime(200 * NSEC_PER_MSEC, &eco_hint_span);
+	nanoseconds_to_absolutetime(ECO_FRAME_GAP_MS * NSEC_PER_MSEC, &eco_frame_gap);
 	return enabled;
 }
 
 static uint32_t
-eco_row(unsigned d, uint32_t ceiling, uint64_t now, bool touched)
+eco_row(unsigned d, uint32_t ceiling, uint64_t now, bool interactive)
 {
 	struct eco_group *group = &eco[d];
 	uint64_t elapsed = now - group->sampled_at;
@@ -320,8 +322,8 @@ eco_row(unsigned d, uint32_t ceiling, uint64_t now, bool touched)
 		}
 	}
 	group->sampled_at = now;
-	eco_busy |= !reliable || touched || busy >= 20;
-	wanted = !reliable || touched ? ceiling :
+	eco_busy |= !reliable || interactive || busy >= 20;
+	wanted = !reliable || interactive ? ceiling :
 	    cpufreq_hw_load_row(group->khz, current, MIN(group->floor, ceiling), ceiling, busy);
 	if (current > ceiling || wanted >= current) {
 		group->quiet = group->quiet_row = 0;
@@ -336,24 +338,33 @@ eco_row(unsigned d, uint32_t ceiling, uint64_t now, bool touched)
 	return current;
 }
 
+static uint64_t
+eco_last_activity(void)
+{
+	const uint64_t touch = __atomic_load_n(&hakios_touch_last, __ATOMIC_RELAXED);
+	const uint64_t frame = __atomic_load_n(&eco_frame_hint, __ATOMIC_RELAXED);
+
+	return MAX(touch, frame);
+}
+
 static void
 apply_cpu(uint32_t s)
 {
 	bool dynamic = __atomic_load_n(&eco_active, __ATOMIC_RELAXED);
 	uint64_t now = 0;
-	bool touched = false;
+	bool interactive = false;
 
 	if (dynamic) {
 		eco_busy = false;
-		eco_touch_seen = __atomic_load_n(&hakios_touch_last, __ATOMIC_RELAXED);
+		eco_activity_seen = eco_last_activity();
 		now = mach_absolute_time();
-		touched = eco_touch_seen != 0 && now - eco_touch_seen < eco_hint_span;
+		interactive = eco_activity_seen != 0 && now - eco_activity_seen < eco_hint_span;
 	}
 	for (unsigned d = 0; d < TH_DOMAINS; d++) {
 		uint32_t row = th_row(top_row[d], floor_row[d], s);
 
 		if (dynamic && d < ECO_CLUSTERS && eco[d].enabled) {
-			row = eco_row(d, row, now, touched);
+			row = eco_row(d, row, now, interactive);
 		}
 		if (d < groups && scmi && row != row_now[d]) {
 			if (hakios_scmi_perf_set(d, row) == 0) {
@@ -372,12 +383,32 @@ static uint32_t period_ms = PERIOD_MS;          /* boot-arg th_period_ms (100 to
 static int poke;
 
 void hakios_thermal_input_wake(void);
+void hakios_thermal_frame_hint(uint64_t now);
 
 void
 hakios_thermal_input_wake(void)
 {
 	if (__atomic_load_n(&eco_active, __ATOMIC_RELAXED)) {
 		thread_wakeup(&poke);
+	}
+}
+
+/* A burst of swaps needs the same headroom as a touch. Idle swaps arrive about 100 ms apart. */
+void
+hakios_thermal_frame_hint(uint64_t now)
+{
+	static uint64_t last_frame;   /* Only the framebuffer presenter writes this. */
+
+	if (!__atomic_load_n(&eco_active, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	const uint64_t previous = last_frame;
+	last_frame = now;
+	if (previous != 0 && now - previous <= eco_frame_gap) {
+		const uint64_t hint = __atomic_exchange_n(&eco_frame_hint, now, __ATOMIC_RELAXED);
+		if (hint == 0 || now - hint >= eco_hint_span) {
+			thread_wakeup(&poke);
+		}
 	}
 }
 
@@ -468,7 +499,7 @@ th_thread(__unused void *argument, __unused wait_result_t result)
 
 			clock_interval_to_deadline(eco_busy ? ECO_ACTIVE_MS : ECO_IDLE_MS, NSEC_PER_MSEC, &load_deadline);
 			assert_wait_deadline(&poke, THREAD_UNINT, MIN(load_deadline, thermal_deadline));
-			if (__atomic_load_n(&hakios_touch_last, __ATOMIC_RELAXED) != eco_touch_seen) {
+			if (eco_last_activity() != eco_activity_seen) {
 				thread_wakeup(&poke);
 			}
 			thread_block(THREAD_CONTINUE_NULL);
@@ -661,7 +692,7 @@ hakios_thermal_init(void)
 				}
 				enchilada_boost = true;
 				if (enchilada_switch_on("cpueco")) {
-					__atomic_store_n(&eco_active, eco_init(), __ATOMIC_RELAXED);
+				__atomic_store_n(&eco_active, eco_init(), __ATOMIC_RELEASE);
 				}
 			} else {
 				say("thermal: boost refused: need thermal=2, safe CPU sensor readings and enabled shared OSM domains\n");

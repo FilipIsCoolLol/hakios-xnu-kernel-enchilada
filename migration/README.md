@@ -24,6 +24,14 @@ The app compatibility bridge is built with `GL=1 APP_GLES_TARGETS=@ios-app` in a
 
 The migrated kernel includes the on-demand WCD9340 microphone, SMB2 charging updates, the three-position alert slider, and SLPI support for gyro and accelerometer samples. The accompanying userspace sources cover Audio HAL input, charging reporting, slider notifications for SpringBoard, and motion delivery through iOS HID. Motion support still needs validation across CoreMotion apps. Bluetooth bring-up and scanning were verified in the eight-second profile. Keyboard input and Bluetooth audio need separate validation.
 
+## Camera on iOS 16.5
+
+`cam=5` enables the rear IMX519 and front IMX371. Use a source userspace build with the Enchilada sensor and tuning files from your OxygenOS installation in `fw-camera/`. The build generates the camera tables with `tools/camsensor.py` and `tools/camtuning.py`. The startup image refreshes iOS's generated hardware cache when the camera device is present.
+
+On the OnePlus 6, both previews ran, a photo saved, the Camera icon appeared on the Home Screen, and the tester used the video format controls in the app. Rear tap-to-focus works with a visible contrast sweep. The front lens is fixed-focus. Video recording still fails to save reliably on both cameras. The current bridge uses software HEVC and can time out while finalizing a movie.
+
+This snapshot also includes display activity hints for CPU scaling and the updated OpenGL surface checks. The camera test payload used the existing UFS boot setup and resident image on slot A.
+
 ## Metal hardware result
 
 The tested iOS UI renders with Metal through metal2vulkan → Turnip → Adreno 630, using the existing DPU display flipping. The user confirmed working App Library blur, responsive app transitions, the wallpaper appearing after startup and functioning sound. More demanding transitions still slow down. No constant 30/45/60 FPS guarantee or complete Metal API conformance is claimed.

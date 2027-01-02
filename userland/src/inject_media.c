@@ -45,6 +45,7 @@
 #include <objc/runtime.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -337,6 +338,113 @@ gnr_render(id self, SEL selector, void *sample_buffer, id input)
 	}
 }
 
+static IMP original_thumbnail_prepare, original_thumbnail_render, original_movie_end_of_data;
+static IMP original_preview_dropped_sample;
+static IMP original_compressor_end_of_data;
+static IMP original_compressor_init;
+
+/* CMCapture dereferences a null filter descriptor on this capture backend even with the bundle present. */
+static void
+thumbnail_prepare(id self, SEL selector)
+{
+	if (camera) {
+		static atomic_bool logged;
+
+		if (!atomic_exchange_explicit(&logged, true, memory_order_relaxed)) {
+			say("hakios: mediaserverd: skipping unsupported filter thumbnails\n");
+		}
+		return;
+	}
+	((void (*)(id, SEL))original_thumbnail_prepare)(self, selector);
+}
+
+static void
+thumbnail_render(id self, SEL selector, CMSampleBufferRef buffer, id input)
+{
+	if (!camera) {
+		((void (*)(id, SEL, CMSampleBufferRef, id))original_thumbnail_render)(self, selector, buffer, input);
+	}
+}
+
+static void
+preview_dropped_sample(id self, SEL selector, id sample, id input)
+{
+	/* The preview can still receive a drop notification after its display queue is gone. */
+	if (camera && ((void *(*)(id, SEL))objc_msgSend)(self, sel_registerName("imageQueue")) == NULL) {
+		return;
+	}
+	((void (*)(id, SEL, id, id))original_preview_dropped_sample)(self, selector, sample, input);
+}
+
+static void
+movie_end_of_data(id self, SEL selector, id input)
+{
+	if (camera) {
+		say("hakios: mediaserverd: QuickTime movie sink received end of data\n");
+	}
+	((void (*)(id, SEL, id))original_movie_end_of_data)(self, selector, input);
+	if (camera) {
+		uint64_t bytes = ((uint64_t (*)(id, SEL))objc_msgSend)(self, sel_registerName("lastFileSize"));
+
+		say("hakios: mediaserverd: QuickTime movie sink returned (last file %llu bytes)\n", (unsigned long long)bytes);
+	}
+}
+
+static id
+compressor_init(id self, SEL selector, CFDictionaryRef settings, BOOL over_capture, float max_rate,
+    BOOL delayed_cleanup, int max_lossy)
+{
+	CFMutableDictionaryRef copy = NULL;
+	static const CFStringRef codec_key = CFSTR("AVVideoCodecKey");
+	static const CFStringRef properties_key = CFSTR("AVVideoCompressionPropertiesKey");
+
+	if (camera && settings != NULL && CFGetTypeID(settings) == CFDictionaryGetTypeID()) {
+		CFTypeRef codec = CFDictionaryGetValue(settings, codec_key);
+		CFTypeRef original = CFDictionaryGetValue(settings, properties_key);
+
+		/* The software HEVC encoder crashed in its reordered-frame path during a video. */
+		if (codec != NULL && CFEqual(codec, CFSTR("hvc1")) &&
+		    (original == NULL || CFGetTypeID(original) == CFDictionaryGetTypeID())) {
+			copy = CFDictionaryCreateMutableCopy(NULL, 0, settings);
+			CFMutableDictionaryRef properties = original != NULL ? CFDictionaryCreateMutableCopy(NULL, 0, original) :
+			    CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+			if (copy != NULL && properties != NULL) {
+				CFDictionarySetValue(properties, CFSTR("AllowFrameReordering"), kCFBooleanFalse);
+				CFDictionarySetValue(properties, CFSTR("RealTime"), kCFBooleanTrue);
+				CFDictionarySetValue(copy, properties_key, properties);
+				settings = copy;
+				say("hakios: mediaserverd: video HEVC at up to %.1f fps with frame reordering off\n", max_rate);
+			}
+			if (properties != NULL) {
+				CFRelease(properties);
+			}
+		}
+	}
+	id result = ((id (*)(id, SEL, CFDictionaryRef, BOOL, float, BOOL, int))original_compressor_init)(self, selector,
+	    settings, over_capture, max_rate, delayed_cleanup, max_lossy);
+	if (copy != NULL) {
+		CFRelease(copy);
+	}
+	return result;
+}
+
+static void
+compressor_end_of_data(id self, SEL selector, id input)
+{
+	if (camera) {
+		Ivar codec_ivar = class_getInstanceVariable(object_getClass(self), "_codecNameString");
+		Ivar first_ivar = class_getInstanceVariable(object_getClass(self), "_encodedFirstVideoBuffer");
+		id codec = codec_ivar != NULL ? object_getIvar(self, codec_ivar) : nil;
+		const char *name = codec != nil ? ((const char *(*)(id, SEL))objc_msgSend)(codec, sel_registerName("UTF8String")) : NULL;
+		bool first = first_ivar != NULL && *((const unsigned char *)self + ivar_getOffset(first_ivar)) != 0;
+
+		say("hakios: mediaserverd: video compressor stop: codec %s, encoded first frame %s\n",
+		    name != NULL ? name : "unknown", first ? "yes" : "no");
+	}
+	((void (*)(id, SEL, id))original_compressor_end_of_data)(self, selector, input);
+}
+
 static bool
 is_node(id node, const char *name)
 {
@@ -502,6 +610,18 @@ static struct replacement {
 	{ "FigCaptureStillImageSettings", "qualityPrioritization", 0x1a1f533dcUL,
 	  (IMP)quality_prioritization, &original_quality_prioritization, true, false },
 	{ "BWGNRNode", "renderSampleBuffer:forInput:", 0x1a1ec83b8UL, (IMP)gnr_render, NULL, true, false },
+	{ "BWMultiFilterThumbnailNode", "prepareForCurrentConfigurationToBecomeLive", 0x1a1ef7248UL,
+	  (IMP)thumbnail_prepare, &original_thumbnail_prepare, true, false },
+	{ "BWMultiFilterThumbnailNode", "renderSampleBuffer:forInput:", 0x1a203d680UL,
+	  (IMP)thumbnail_render, &original_thumbnail_render, true, false },
+	{ "BWImageQueueSinkNode", "handleDroppedSample:forInput:", 0x1a215a0e8UL,
+	  (IMP)preview_dropped_sample, &original_preview_dropped_sample, true, false },
+	{ "BWQuickTimeMovieFileSinkNode", "didReachEndOfDataForInput:", 0x1a1f46ef4UL,
+	  (IMP)movie_end_of_data, &original_movie_end_of_data, true, false },
+	{ "BWVideoCompressorNode", "initWithCompressionSettings:overCaptureEnabled:maxVideoFrameRate:delayedCompressorCleanupEnabled:maxLossyCompressionLevel:",
+	  0x1a1f599a8UL, (IMP)compressor_init, &original_compressor_init, true, false },
+	{ "BWVideoCompressorNode", "didReachEndOfDataForInput:", 0x1a1f80050UL,
+	  (IMP)compressor_end_of_data, &original_compressor_end_of_data, true, false },
 	{ "BWNodeOutput", "emitSampleBuffer:", 0x1a1ea37e0UL, (IMP)emit_sample_buffer, &original_emit_sample_buffer, true, false },
 };
 

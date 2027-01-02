@@ -90,6 +90,7 @@ iokit/Kernel/BoardHaptics.cpp			optional iokitcpp
 iokit/Kernel/BoardBluetooth.cpp		optional iokitcpp
 iokit/Kernel/EnchiladaBluetooth.cpp	optional iokitcpp
 iokit/Kernel/EnchiladaGPU.cpp		optional iokitcpp
+iokit/Kernel/EnchiladaCamera.cpp		optional iokitcpp
 iokit/Kernel/BoardMedia.cpp			optional iokitcpp
 iokit/Kernel/MiniFairPlay.cpp				optional iokitcpp
 iokit/Kernel/MiniIOHIDResource.cpp			optional iokitcpp
