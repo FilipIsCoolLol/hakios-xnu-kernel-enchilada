@@ -34,7 +34,7 @@ The complete kernel source includes experimental changes beyond the exact mix of
 
 ## Boot from standard fastboot on the existing build machine
 
-The `power` profile combines UFS-backed user data, LTE, the Settings wallpaper gallery and load-based CPU scaling (`enchilada_cpu=1 cpueco=1`). The Lock Screen wallpaper shortcut is disabled. Boot it with `bash tools/boot-enchilada-migrated.sh power` from the standard fastboot setup used for the slot A test.
+The tested power build combines UFS-backed user data, LTE, the Settings wallpaper gallery and load-based CPU scaling (`enchilada_cpu=1 cpueco=1`). The Lock Screen wallpaper shortcut is disabled.
 
 ```bash
 cd /media/filip/BuildDrive/hakios-xnu-kernel
